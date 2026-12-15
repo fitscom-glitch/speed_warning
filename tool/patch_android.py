@@ -64,3 +64,38 @@ for name in ("android/build.gradle", "android/build.gradle.kts"):
         if t != t2:
             f.write_text(t2, encoding="utf-8")
             print("ext.kotlin_version ->", KOTLIN_VERSION, "in", f)
+
+
+# --- flutter_tts cần compileSdk 36 và minSdk 24 ---
+COMPILE_SDK = 36
+MIN_SDK = 24
+
+for name in ("android/app/build.gradle", "android/app/build.gradle.kts"):
+    f = pathlib.Path(name)
+    if f.exists():
+        t = f.read_text(encoding="utf-8")
+        t2 = re.sub(
+            r"^(\s*)compileSdk(?:Version)?\b[ \t]*=?[ \t]*[^\n]+",
+            rf"\1compileSdk = {COMPILE_SDK}",
+            t,
+            flags=re.M,
+        )
+        t2 = re.sub(
+            r"^(\s*)minSdk(?:Version)?\b[ \t]*=?[ \t]*[^\n]+",
+            rf"\1minSdk = {MIN_SDK}",
+            t2,
+            flags=re.M,
+        )
+        f.write_text(t2, encoding="utf-8")
+        print(f"compileSdk={COMPILE_SDK}, minSdk={MIN_SDK} in", f, "(changed)" if t != t2 else "(no change)")
+
+# AGP cũ chỉ cảnh báo với compileSdk mới; tắt cảnh báo cho gọn
+gp = pathlib.Path("android/gradle.properties")
+if gp.exists():
+    g = gp.read_text(encoding="utf-8")
+    if "suppressUnsupportedCompileSdk" not in g:
+        gp.write_text(
+            g.rstrip("\n") + f"\nandroid.suppressUnsupportedCompileSdk={COMPILE_SDK}\n",
+            encoding="utf-8",
+        )
+        print("Added suppressUnsupportedCompileSdk to", gp)
