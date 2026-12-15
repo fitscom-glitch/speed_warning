@@ -34,3 +34,33 @@ if "TTS_SERVICE" not in s:
 s = re.sub(r'android:label="[^"]*"', 'android:label="Cảnh báo tốc độ"', s, count=1)
 p.write_text(s, encoding="utf-8")
 print("Patched", p)
+
+
+# --- Nâng Kotlin Gradle plugin: flutter_tts (và các plugin mới) cần Kotlin >= 2.x ---
+KOTLIN_VERSION = "2.1.0"
+
+for name in ("android/settings.gradle", "android/settings.gradle.kts"):
+    f = pathlib.Path(name)
+    if f.exists():
+        t = f.read_text(encoding="utf-8")
+        t2 = re.sub(
+            r'(org\.jetbrains\.kotlin\.android"\)?\s*version\s*\(?"?)[0-9.]+',
+            lambda m: m.group(1) + KOTLIN_VERSION,
+            t,
+        )
+        f.write_text(t2, encoding="utf-8")
+        print("Kotlin plugin ->", KOTLIN_VERSION, "in", f, "(changed)" if t != t2 else "(no change)")
+
+# Dự án cũ (trước Flutter 3.19) khai báo kotlin_version trong build.gradle
+for name in ("android/build.gradle", "android/build.gradle.kts"):
+    f = pathlib.Path(name)
+    if f.exists():
+        t = f.read_text(encoding="utf-8")
+        t2 = re.sub(
+            r"(ext\.kotlin_version\s*=\s*['\"])[0-9.]+",
+            lambda m: m.group(1) + KOTLIN_VERSION,
+            t,
+        )
+        if t != t2:
+            f.write_text(t2, encoding="utf-8")
+            print("ext.kotlin_version ->", KOTLIN_VERSION, "in", f)
