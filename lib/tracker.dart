@@ -81,7 +81,7 @@ class Tracker extends ChangeNotifier {
     }
     await Permission.notification.request(); // để hiện thông báo dịch vụ nền
 
-    const settings = AndroidSettings(
+    final settings = AndroidSettings(
       accuracy: LocationAccuracy.bestForNavigation,
       distanceFilter: 0,
       intervalDuration: Duration(seconds: 1),
