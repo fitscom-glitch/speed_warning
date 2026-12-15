@@ -30,6 +30,8 @@ jobs:
           rm -rf test
 
       - name: Patch AndroidManifest
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: python3 tool/patch_android.py
 
       - run: flutter pub get
@@ -38,7 +40,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=HAS_MAPS_KEY=${{ secrets.MAPS_API_KEY != '' }}
 
       - uses: actions/upload-artifact@v4
         with:

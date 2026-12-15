@@ -1,5 +1,7 @@
 enum CameraKind { speed, redLight }
 
+enum SpeedState { ok, near, over }
+
 class Camera {
   final String id;
   final double lat;
@@ -20,4 +22,26 @@ class NearbyCamera {
   final Camera camera;
   final double distanceM;
   const NearbyCamera(this.camera, this.distanceM);
+}
+
+/// Tốc độ tối đa của đoạn đường, giữ nguyên đơn vị gốc của dữ liệu OSM.
+class SpeedLimit {
+  const SpeedLimit(this.value, this.mph);
+  final int value;
+  final bool mph;
+
+  /// Đổi sang đơn vị hiển thị (làm tròn bội số 5 khi phải quy đổi).
+  int inUnit(bool toMph) {
+    if (toMph == mph) return value;
+    final converted = mph ? value * 1.609344 : value * 0.621371;
+    return (converted / 5).round() * 5;
+  }
+
+  String get key => '$value${mph ? 'mph' : 'kmh'}';
+}
+
+class TripPoint {
+  const TripPoint(this.lat, this.lon);
+  final double lat;
+  final double lon;
 }

@@ -32,3 +32,7 @@ double angleDiffDeg(double a, double b) => (((a - b + 540) % 360) - 180).abs();
 /// Hộp bao xấp xỉ của California (có thể lẹm sang bang lân cận).
 bool inCalifornia(double lat, double lon) =>
     lat >= 32.5 && lat <= 42.0 && lon >= -124.5 && lon <= -114.1;
+
+/// Hộp bao xấp xỉ nước Mỹ (48 bang + Alaska/Hawaii không tính) để tự chọn mph.
+bool inUnitedStates(double lat, double lon) =>
+    lat >= 24.3 && lat <= 49.6 && lon >= -125.1 && lon <= -66.8;

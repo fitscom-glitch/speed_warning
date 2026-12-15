@@ -2,69 +2,176 @@ import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import 'models.dart';
+import 'settings.dart';
+import 'units.dart';
 
-/// Cảnh báo vượt tốc độ và camera: giọng nói + rung + âm báo.
+/// Cảnh báo bằng giọng nói + âm báo + rung:
+/// vượt tốc độ, camera tốc độ / đèn đỏ (báo xa và báo gần), đổi giới hạn tốc độ, mất/có lại GPS.
 class AlertManager {
+  AlertManager(this._s);
+
+  final AppSettings _s;
   final FlutterTts _tts = FlutterTts();
   bool _vi = true;
-  bool muted = false;
+  bool _inited = false;
 
   DateTime? _overSince;
   DateTime? _lastSpeedAlert;
-  final Map<String, DateTime> _cameraAlerted = {};
+  final Map<String, int> _camStage = {};
+  final Map<String, DateTime> _camAt = {};
 
   Future<void> init() async {
+    if (_inited) return;
+    _inited = true;
     try {
-      final ok = await _tts.isLanguageAvailable('vi-VN');
-      _vi = ok == true || ok == 1;
-      await _tts.setLanguage(_vi ? 'vi-VN' : 'en-US'); // đổi ở đây nếu muốn giọng khác
       await _tts.setSpeechRate(0.5);
+      await _tts.setPitch(1.0);
+    } catch (_) {}
+    try {
+      // Dùng luồng âm thanh dẫn đường: tự hạ nhỏ nhạc đang phát khi đọc cảnh báo
+      await (_tts as dynamic).setAudioAttributesForNavigation();
+    } catch (_) {}
+    await applyLanguage();
+  }
+
+  Future<void> applyLanguage() async {
+    try {
+      if (_s.english) {
+        _vi = false;
+      } else {
+        final ok = await _tts.isLanguageAvailable('vi-VN');
+        _vi = ok == true || ok == 1;
+      }
+      await _tts.setLanguage(_vi ? 'vi-VN' : 'en-US');
     } catch (_) {
       _vi = false;
     }
   }
 
+  String _unitWord(bool mph) => _vi
+      ? (mph ? 'dặm một giờ' : 'ki lô mét một giờ')
+      : (mph ? 'miles per hour' : 'kilometers per hour');
+
   void onUpdate({
-    required double speedMph,
-    required int? limitMph,
-    required int toleranceMph,
+    required double speed,
+    required int? limit,
+    required bool mph,
     required NearbyCamera? camera,
   }) {
     final now = DateTime.now();
 
     // 1) Vượt tốc độ: phải vượt liên tục >= 3 giây, nhắc lại sau 20 giây
-    if (limitMph != null && speedMph > limitMph + toleranceMph) {
+    if (limit != null && speed > limit + _s.tolerance) {
       _overSince ??= now;
-      final sustained = now.difference(_overSince!) >= const Duration(seconds: 3);
-      final cooled = _lastSpeedAlert == null ||
-          now.difference(_lastSpeedAlert!) >= const Duration(seconds: 20);
-      if (sustained && cooled) {
-        _lastSpeedAlert = now;
-        _alert(_vi
-            ? 'Bạn đang chạy quá tốc độ. Giới hạn $limitMph dặm một giờ.'
-            : 'Slow down. Speed limit $limitMph.');
+      if (_s.speedAlert) {
+        final sustained = now.difference(_overSince!) >= const Duration(seconds: 3);
+        final cooled = _lastSpeedAlert == null ||
+            now.difference(_lastSpeedAlert!) >= const Duration(seconds: 20);
+        if (sustained && cooled) {
+          _lastSpeedAlert = now;
+          final w = _unitWord(mph);
+          _cue(_vi
+              ? 'Bạn đang chạy quá tốc độ. Giới hạn $limit $w.'
+              : 'You are speeding. The speed limit is $limit $w.');
+        }
       }
     } else {
       _overSince = null;
     }
 
-    // 2) Camera phía trước: báo 1 lần cho mỗi camera, cho phép báo lại sau 5 phút
-    if (camera != null) {
-      final id = camera.camera.id;
-      final last = _cameraAlerted[id];
-      if (last == null || now.difference(last) > const Duration(minutes: 5)) {
-        _cameraAlerted[id] = now;
-        final red = camera.camera.kind == CameraKind.redLight;
-        _alert(_vi
-            ? (red ? 'Phía trước có camera đèn đỏ.' : 'Phía trước có camera đo tốc độ.')
-            : (red ? 'Red light camera ahead.' : 'Speed camera ahead.'));
+    // 2) Camera phía trước
+    if (camera != null && _s.cameraAlert) {
+      _camera(camera, speed, limit, mph, now);
+    }
+  }
+
+  void _camera(NearbyCamera cam, double speed, int? limit, bool mph, DateTime now) {
+    final id = cam.camera.id;
+    final at = _camAt[id];
+    if (at != null && now.difference(at) > const Duration(minutes: 5)) {
+      _camStage.remove(id);
+      _camAt.remove(id);
+    }
+    final stage = _camStage[id] ?? 0;
+    final red = cam.camera.kind == CameraKind.redLight;
+
+    if (stage == 0) {
+      // Báo xa: nói rõ loại camera và khoảng cách
+      _camStage[id] = 1;
+      _camAt[id] = now;
+      final d = Units(mph).spokenDistance(cam.distanceM, _vi);
+      final what = _vi ? (red ? 'đèn đỏ' : 'đo tốc độ') : (red ? 'red light' : 'speed');
+      _cue(_vi ? 'Phía trước $d có camera $what.' : 'Caution, $what camera ahead, $d.');
+    } else if (stage == 1) {
+      // Báo gần: chỉ nhắc khi cần (đèn đỏ luôn nhắc; camera tốc độ nhắc nếu đang quá giới hạn)
+      if (cam.distanceM <= 180) {
+        if (red) {
+          _camStage[id] = 2;
+          _cue(
+            _vi ? 'Sắp tới camera đèn đỏ. Hãy chú ý đèn tín hiệu.' : 'Red light camera ahead. Watch the signal.',
+            urgent: true,
+          );
+        } else if (limit != null && speed > limit) {
+          _camStage[id] = 2;
+          final w = _unitWord(mph);
+          _cue(
+            _vi
+                ? 'Sắp tới camera. Hãy giảm tốc độ. Giới hạn $limit $w.'
+                : 'Speed camera ahead. Slow down. Limit $limit $w.',
+            urgent: true,
+          );
+        } else if (cam.distanceM <= 60) {
+          _camStage[id] = 2; // đã đi đúng tốc độ, không cần nhắc
+        }
       }
     }
   }
 
-  void _alert(String text) {
-    HapticFeedback.heavyImpact();
-    SystemSound.play(SystemSoundType.alert);
-    if (!muted) _tts.speak(text);
+  /// Giới hạn tốc độ vừa đổi (đã xác nhận qua 2 lần đọc liên tiếp).
+  void onLimitChanged(int limit, bool mph) {
+    if (!_s.limitChangeAlert) return;
+    final w = _unitWord(mph);
+    _cue(
+      _vi ? 'Giới hạn tốc độ mới: $limit $w.' : 'New speed limit: $limit $w.',
+      soft: true,
+    );
+  }
+
+  void onGpsLost() {
+    if (!_s.gpsAlert) return;
+    _cue(_vi ? 'Mất tín hiệu GPS.' : 'GPS signal lost.');
+  }
+
+  void onGpsBack() {
+    if (!_s.gpsAlert) return;
+    _cue(_vi ? 'Đã có lại tín hiệu GPS.' : 'GPS signal restored.', soft: true);
+  }
+
+  /// Nghe thử trong phần cài đặt.
+  Future<void> test() => _cue(
+        _vi
+            ? 'Đây là cảnh báo thử. Phía trước có camera đo tốc độ.'
+            : 'This is a test alert. Speed camera ahead.',
+        urgent: true,
+      );
+
+  Future<void> _cue(String text, {bool urgent = false, bool soft = false}) async {
+    if (!soft) {
+      if (_s.vibrate) HapticFeedback.heavyImpact();
+      if (_s.beep) SystemSound.play(SystemSoundType.alert);
+    }
+    if (_s.voice) {
+      try {
+        if (urgent) await _tts.stop();
+        await _tts.setVolume(_s.volume);
+        await _tts.speak(text);
+      } catch (_) {}
+    }
+  }
+
+  void dispose() {
+    try {
+      _tts.stop();
+    } catch (_) {}
   }
 }

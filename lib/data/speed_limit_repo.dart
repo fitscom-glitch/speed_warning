@@ -1,19 +1,20 @@
 import '../geo.dart';
+import '../models.dart';
 import 'overpass.dart';
 
-/// Tốc độ tối đa (mph) của đoạn đường gần nhất, từ tag `maxspeed` của OSM.
+/// Tốc độ tối đa của đoạn đường gần nhất, từ tag `maxspeed` của OpenStreetMap.
 /// Trả về null nếu OSM không có dữ liệu.
 class SpeedLimitRepository {
-  Future<int?> fetch(double lat, double lon) async {
+  Future<SpeedLimit?> fetch(double lat, double lon) async {
     final q = '[out:json][timeout:10];'
         'way(around:30,$lat,$lon)[highway][maxspeed];out tags geom;';
     final elements = await overpassElements(q);
 
-    int? best;
+    SpeedLimit? best;
     var bestD = double.infinity;
     for (final el in elements) {
       final tags = (el['tags'] as Map?) ?? const {};
-      final limit = _parseMph(tags['maxspeed']?.toString());
+      final limit = _parse(tags['maxspeed']?.toString());
       if (limit == null) continue;
       final geom = el['geometry'] as List?;
       if (geom == null) continue;
@@ -33,13 +34,11 @@ class SpeedLimitRepository {
     return best;
   }
 
-  /// "65 mph" -> 65 ; "50" (km/h theo chuẩn OSM) -> 30 ; "none"/"signals" -> null
-  static int? _parseMph(String? raw) {
+  /// "65 mph" -> 65 mph ; "50" (theo chuẩn OSM là km/h) -> 50 km/h ; "none"/"signals" -> null
+  static SpeedLimit? _parse(String? raw) {
     if (raw == null) return null;
     final m = RegExp(r'^(\d+)\s*(mph|km/h|kmh)?').firstMatch(raw.trim().toLowerCase());
     if (m == null) return null;
-    final n = int.parse(m.group(1)!);
-    if (m.group(2) == 'mph') return n;
-    return ((n * 0.621371) / 5).round() * 5; // biển ở Mỹ luôn là bội số của 5
+    return SpeedLimit(int.parse(m.group(1)!), m.group(2) == 'mph');
   }
 }

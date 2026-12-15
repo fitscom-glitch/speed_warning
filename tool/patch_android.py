@@ -1,4 +1,5 @@
-"""Vá AndroidManifest.xml do `flutter create` sinh ra: quyền, TTS, tên app."""
+"""Vá AndroidManifest.xml do `flutter create` sinh ra: quyền, TTS, tên app, Google Maps key."""
+import os
 import pathlib
 import re
 
@@ -99,3 +100,19 @@ if gp.exists():
             encoding="utf-8",
         )
         print("Added suppressUnsupportedCompileSdk to", gp)
+
+
+# --- Google Maps API key (từ GitHub secret MAPS_API_KEY) ---
+maps_key = os.environ.get("MAPS_API_KEY", "").strip()
+mp = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+m = mp.read_text(encoding="utf-8")
+if maps_key and "com.google.android.geo.API_KEY" not in m:
+    meta = (
+        '\n        <meta-data android:name="com.google.android.geo.API_KEY"'
+        f' android:value="{maps_key}"/>'
+    )
+    m = re.sub(r"(<application\b[^>]*>)", lambda x: x.group(1) + meta, m, count=1)
+    mp.write_text(m, encoding="utf-8")
+    print("Added Google Maps API key to manifest (value hidden)")
+elif not maps_key:
+    print("MAPS_API_KEY empty: map will be disabled in this build")

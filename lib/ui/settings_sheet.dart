@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+
+import '../config.dart';
+import '../settings.dart';
+import '../tracker.dart';
+import 'theme.dart';
+
+void showSettingsSheet(BuildContext context, Tracker tracker) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: const BoxConstraints(maxWidth: 620),
+    builder: (_) => _SettingsBody(tracker: tracker),
+  );
+}
+
+class _SettingsBody extends StatelessWidget {
+  const _SettingsBody({required this.tracker});
+
+  final Tracker tracker;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = tracker.settings;
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text('Cài đặt', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+
+            _title('Đơn vị tốc độ'),
+            SegmentedButton<SpeedUnit>(
+              segments: const [
+                ButtonSegment(value: SpeedUnit.auto, label: Text('Tự động')),
+                ButtonSegment(value: SpeedUnit.mph, label: Text('mph')),
+                ButtonSegment(value: SpeedUnit.kmh, label: Text('km/h')),
+              ],
+              selected: {s.unit},
+              onSelectionChanged: (v) => s.update(() => s.unit = v.first),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Tự động: dùng mph khi ở Mỹ, km/h ở nơi khác.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 12),
+              ),
+            ),
+
+            _title('Ngưỡng báo vượt tốc độ: +${s.tolerance} ${tracker.units.speedLabel}'),
+            Slider(
+              value: s.tolerance.toDouble(),
+              min: 0,
+              max: 15,
+              divisions: 15,
+              label: '+${s.tolerance}',
+              onChanged: (v) => s.update(() => s.tolerance = v.round()),
+            ),
+
+            _title('Âm thanh'),
+            _switch('Giọng nói', s.voice, (v) => s.voice = v, s),
+            _switch('Âm báo', s.beep, (v) => s.beep = v, s),
+            _switch('Rung', s.vibrate, (v) => s.vibrate = v, s),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.volume_down, color: AppColors.textDim),
+                Expanded(
+                  child: Slider(
+                    value: s.volume,
+                    min: 0.2,
+                    max: 1.0,
+                    onChanged: (v) => s.update(() => s.volume = v),
+                  ),
+                ),
+                const Icon(Icons.volume_up, color: AppColors.textDim),
+              ],
+            ),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Tiếng Việt')),
+                ButtonSegment(value: true, label: Text('English')),
+              ],
+              selected: {s.english},
+              onSelectionChanged: (v) => s.update(() => s.english = v.first),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.tonalIcon(
+              onPressed: tracker.alerts.test,
+              icon: const Icon(Icons.play_circle_outline),
+              label: const Text('Nghe thử cảnh báo'),
+            ),
+
+            _title('Loại cảnh báo'),
+            _switch('Vượt tốc độ', s.speedAlert, (v) => s.speedAlert = v, s),
+            _switch('Camera tốc độ / đèn đỏ', s.cameraAlert, (v) => s.cameraAlert = v, s),
+            _switch('Đổi giới hạn tốc độ', s.limitChangeAlert, (v) => s.limitChangeAlert = v, s),
+            _switch('Mất / có lại tín hiệu GPS', s.gpsAlert, (v) => s.gpsAlert = v, s),
+
+            _title('Bản đồ'),
+            _switch(
+              'Hiện bản đồ Google',
+              s.showMap,
+              (v) => s.showMap = v,
+              s,
+              subtitle: kHasMapsKey
+                  ? null
+                  : 'Cần secret MAPS_API_KEY trong GitHub (xem README) rồi build lại.',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Dữ liệu giới hạn tốc độ và camera: © OpenStreetMap contributors. '
+              'Chỉ mang tính tham khảo, hãy luôn tuân thủ biển báo thực tế.',
+              style: TextStyle(color: AppColors.textDim, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _title(String text) => Padding(
+        padding: const EdgeInsets.only(top: 22, bottom: 8),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.accent,
+            letterSpacing: 0.4,
+          ),
+        ),
+      );
+
+  Widget _switch(
+    String title,
+    bool value,
+    void Function(bool) apply,
+    AppSettings s, {
+    String? subtitle,
+  }) =>
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        subtitle: subtitle == null ? null : Text(subtitle, style: const TextStyle(fontSize: 12)),
+        value: value,
+        onChanged: (v) => s.update(() => apply(v)),
+      );
+}

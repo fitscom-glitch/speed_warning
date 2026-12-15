@@ -9,27 +9,84 @@ import 'data/camera_repo.dart';
 import 'data/speed_limit_repo.dart';
 import 'geo.dart';
 import 'models.dart';
+import 'settings.dart';
+import 'units.dart';
 
-/// Gom GPS + tốc độ tối đa + camera + cảnh báo; UI chỉ lắng nghe đối tượng này.
+/// Gom GPS + tốc độ tối đa + camera + hành trình + cảnh báo; UI chỉ lắng nghe đối tượng này.
 class Tracker extends ChangeNotifier {
+  Tracker(this.settings) {
+    alerts = AlertManager(settings);
+    _english = settings.english;
+    settings.addListener(_onSettings);
+  }
+
+  final AppSettings settings;
+  late final AlertManager alerts;
   final _limitRepo = SpeedLimitRepository();
   final _camRepo = CameraRepository();
-  final alerts = AlertManager();
 
+  // --- Trạng thái GPS
   bool hasFix = false;
-  bool inCa = false;
-  double speedMph = 0;
-  int? limitMph;
-  NearbyCamera? nextCamera;
+  bool gpsLost = false;
+  bool inUs = false;
+  bool permissionForever = false;
   String? error;
-  int toleranceMph = 5;
+  Position? pos;
+  int posSeq = 0;
+  double speedMps = 0;
+  double heading = 0;
+  double? accuracyM;
 
-  bool get isOver => limitMph != null && speedMph > limitMph! + toleranceMph;
+  // --- Dữ liệu đường / camera
+  SpeedLimit? limit;
+  NearbyCamera? nextCamera;
+  List<Camera> cameras = const [];
+  int camVersion = 0;
+
+  // --- Hành trình
+  bool tripActive = false;
+  final List<TripPoint> tripPoints = [];
+  int tripVersion = 0;
+  double tripDistanceM = 0;
+  double tripMaxMps = 0;
+  Duration _tripBase = Duration.zero;
+  DateTime? _tripResumeAt;
+
+  // --- Đơn vị / ngưỡng
+  bool get mph =>
+      settings.unit == SpeedUnit.mph || (settings.unit == SpeedUnit.auto && inUs);
+  Units get units => Units(mph);
+  double get speed => units.fromMps(speedMps);
+  int? get limitValue => limit?.inUnit(mph);
+
+  SpeedState get speedState {
+    final l = limitValue;
+    if (l == null) return SpeedState.ok;
+    if (speed > l + settings.tolerance) return SpeedState.over;
+    if (speed > l) return SpeedState.near;
+    return SpeedState.ok;
+  }
+
+  bool get isOver => speedState == SpeedState.over;
+
+  Duration get tripElapsed =>
+      _tripBase +
+      (_tripResumeAt != null ? DateTime.now().difference(_tripResumeAt!) : Duration.zero);
+
+  double get tripAvgMps {
+    final s = tripElapsed.inSeconds;
+    return s > 0 ? tripDistanceM / s : 0;
+  }
 
   StreamSubscription<Position>? _sub;
+  Timer? _watchdog;
   bool _disposed = false;
+  bool _english = false;
+  bool _inited = false;
+  DateTime? _lastFixAt;
+  double _lastMps = 0;
+  bool _lostAlerted = false;
 
-  List<Camera> _cameras = const [];
   Position? _camCenter;
   DateTime _camAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _camBusy = false;
@@ -37,6 +94,8 @@ class Tracker extends ChangeNotifier {
   Position? _limitPos;
   DateTime _limitAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _limitBusy = false;
+  String? _candKey;
+  int _candHits = 0;
 
   @override
   void notifyListeners() {
@@ -46,23 +105,32 @@ class Tracker extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    settings.removeListener(_onSettings);
     _sub?.cancel();
+    _watchdog?.cancel();
+    alerts.dispose();
     super.dispose();
   }
 
-  void setTolerance(int mph) {
-    toleranceMph = mph;
-    notifyListeners();
+  void _onSettings() {
+    if (_english != settings.english) {
+      _english = settings.english;
+      alerts.applyLanguage();
+    }
   }
 
-  void setVoice(bool on) {
-    alerts.muted = !on;
-    notifyListeners();
-  }
+  // ---------------------------------------------------------------- GPS
 
   Future<void> start() async {
-    await _camRepo.loadLocal();
-    await alerts.init();
+    if (!_inited) {
+      _inited = true;
+      await _camRepo.loadLocal();
+      await alerts.init();
+    }
+    _watchdog ??= Timer.periodic(const Duration(seconds: 4), (_) => _checkGps());
+
+    error = null;
+    permissionForever = false;
 
     if (!await Geolocator.isLocationServiceEnabled()) {
       error = 'Hãy bật GPS (Vị trí) trên điện thoại.';
@@ -75,61 +143,152 @@ class Tracker extends ChangeNotifier {
     }
     if (perm == LocationPermission.denied ||
         perm == LocationPermission.deniedForever) {
+      permissionForever = perm == LocationPermission.deniedForever;
       error = 'Cần cấp quyền vị trí cho ứng dụng.';
       notifyListeners();
       return;
     }
     await Permission.notification.request(); // để hiện thông báo dịch vụ nền
 
-    final settings = AndroidSettings(
+    // Vị trí gần nhất để bản đồ có chỗ hiển thị ngay
+    try {
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && pos == null) {
+        pos = last;
+        posSeq++;
+        inUs = inUnitedStates(last.latitude, last.longitude);
+      }
+    } catch (_) {}
+
+    final locationSettings = AndroidSettings(
       accuracy: LocationAccuracy.bestForNavigation,
       distanceFilter: 0,
-      intervalDuration: Duration(seconds: 1),
-      foregroundNotificationConfig: ForegroundNotificationConfig(
+      intervalDuration: const Duration(seconds: 1),
+      foregroundNotificationConfig: const ForegroundNotificationConfig(
         notificationTitle: 'Cảnh báo tốc độ',
         notificationText: 'Đang theo dõi tốc độ và camera',
         enableWakeLock: true,
         setOngoing: true,
       ),
     );
-    _sub = Geolocator.getPositionStream(locationSettings: settings).listen(
+    await _sub?.cancel();
+    _sub = Geolocator.getPositionStream(locationSettings: locationSettings).listen(
       _onPosition,
       onError: (Object e) {
         error = 'Lỗi GPS: $e';
         notifyListeners();
       },
     );
+    notifyListeners();
+  }
+
+  void _checkGps() {
+    final at = _lastFixAt;
+    if (!hasFix || at == null) return;
+    final stale = DateTime.now().difference(at) > const Duration(seconds: 8);
+    if (stale && !gpsLost) {
+      gpsLost = true;
+      // chỉ báo bằng giọng nói nếu đang di chuyển (đứng yên có thể không có cập nhật)
+      if (_lastMps > 3) {
+        _lostAlerted = true;
+        alerts.onGpsLost();
+      }
+      notifyListeners();
+    }
   }
 
   void _onPosition(Position p) {
+    _lastFixAt = DateTime.now();
+    if (gpsLost) {
+      gpsLost = false;
+      if (_lostAlerted) alerts.onGpsBack();
+      _lostAlerted = false;
+    }
     error = null;
     hasFix = true;
+    pos = p;
+    posSeq++;
+    accuracyM = p.accuracy;
+
     final mps = (p.speed.isNaN || p.speed < 0) ? 0.0 : p.speed;
-    speedMph = mps * 2.23694;
-    if (speedMph < 1) speedMph = 0;
-    inCa = inCalifornia(p.latitude, p.longitude);
+    _lastMps = mps;
+    speedMps = mps < 0.5 ? 0.0 : mps;
+    if (!p.heading.isNaN && p.heading >= 0 && mps > 1.5) heading = p.heading;
+    inUs = inUnitedStates(p.latitude, p.longitude);
 
     _maybeRefreshLimit(p);
     _maybeRefreshCameras(p);
     _updateNextCamera(p, mps);
+    _recordTrip(p, mps);
 
     alerts.onUpdate(
-      speedMph: speedMph,
-      limitMph: limitMph,
-      toleranceMph: toleranceMph,
+      speed: speed,
+      limit: limitValue,
+      mph: mph,
       camera: nextCamera,
     );
     notifyListeners();
   }
 
-  // --- Tốc độ tối đa: làm mới khi đi >30 m hoặc quá 15 giây
+  // ---------------------------------------------------------------- Hành trình
+
+  void toggleTrip() {
+    if (tripActive) {
+      _tripBase = tripElapsed;
+      _tripResumeAt = null;
+      tripActive = false;
+    } else {
+      _tripResumeAt = DateTime.now();
+      tripActive = true;
+      final p = pos;
+      if (p != null && tripPoints.isEmpty) {
+        tripPoints.add(TripPoint(p.latitude, p.longitude));
+        tripVersion++;
+      }
+    }
+    notifyListeners();
+  }
+
+  void resetTrip() {
+    tripPoints.clear();
+    tripVersion++;
+    tripDistanceM = 0;
+    tripMaxMps = 0;
+    _tripBase = Duration.zero;
+    _tripResumeAt = tripActive ? DateTime.now() : null;
+    notifyListeners();
+  }
+
+  void _recordTrip(Position p, double mps) {
+    if (!tripActive) return;
+    if (mps > tripMaxMps) tripMaxMps = mps;
+    if (p.accuracy > 50) return;
+    if (tripPoints.isEmpty) {
+      tripPoints.add(TripPoint(p.latitude, p.longitude));
+      tripVersion++;
+      return;
+    }
+    final last = tripPoints.last;
+    final d = distanceM(last.lat, last.lon, p.latitude, p.longitude);
+    if (d >= 8) {
+      tripDistanceM += d;
+      tripPoints.add(TripPoint(p.latitude, p.longitude));
+      tripVersion++;
+    }
+  }
+
+  // ---------------------------------------------------------------- Tốc độ tối đa
+
+  // Làm mới khi đi >30 m hoặc quá 15 giây (tối thiểu cách nhau 4 giây để không dồn dập Overpass)
   void _maybeRefreshLimit(Position p) {
     if (_limitBusy) return;
     final now = DateTime.now();
+    final since = now.difference(_limitAt);
+    if (since < const Duration(seconds: 4)) return;
     final moved = _limitPos == null
         ? double.infinity
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
-    if (moved < 30 && now.difference(_limitAt) < const Duration(seconds: 15)) return;
+    if (moved < 30 && since < const Duration(seconds: 15)) return;
     _limitBusy = true;
     _limitPos = p;
     _limitAt = now;
@@ -138,7 +297,8 @@ class Tracker extends ChangeNotifier {
 
   Future<void> _refreshLimit(Position p) async {
     try {
-      limitMph = await _limitRepo.fetch(p.latitude, p.longitude);
+      final l = await _limitRepo.fetch(p.latitude, p.longitude);
+      _applyLimit(l);
       notifyListeners();
     } catch (_) {
       // lỗi mạng: giữ giá trị cũ
@@ -147,7 +307,37 @@ class Tracker extends ChangeNotifier {
     }
   }
 
-  // --- Camera: tải trong bán kính 4 km, làm mới khi đi >1,5 km hoặc sau 10 phút
+  /// Chỉ đổi giới hạn khi 2 lần đọc liên tiếp cùng kết quả (tránh nhấp nháy),
+  /// lần đầu tiên có dữ liệu thì nhận ngay.
+  void _applyLimit(SpeedLimit? l) {
+    final newKey = l?.key ?? '-';
+    final curKey = limit?.key ?? '-';
+    if (newKey == curKey) {
+      _candKey = null;
+      _candHits = 0;
+      return;
+    }
+    if (_candKey == newKey) {
+      _candHits++;
+    } else {
+      _candKey = newKey;
+      _candHits = 1;
+    }
+    final need = limit == null ? 1 : 2;
+    if (_candHits >= need) {
+      final old = limit;
+      limit = l;
+      _candKey = null;
+      _candHits = 0;
+      if (old != null && l != null) {
+        alerts.onLimitChanged(l.inUnit(mph), mph);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Camera
+
+  // Tải trong bán kính 4 km, làm mới khi đi >1,5 km hoặc sau 10 phút
   void _maybeRefreshCameras(Position p) {
     if (_camBusy) return;
     final now = DateTime.now();
@@ -163,23 +353,25 @@ class Tracker extends ChangeNotifier {
 
   Future<void> _refreshCameras(Position p) async {
     try {
-      _cameras = await _camRepo.fetchNearby(p.latitude, p.longitude);
+      cameras = await _camRepo.fetchNearby(p.latitude, p.longitude);
+      camVersion++;
+      notifyListeners();
     } finally {
       _camBusy = false;
     }
   }
 
-  // --- Camera "phía trước": trong ~15 giây đường đi (300–900 m) và lệch hướng <= 50°
+  // Camera "phía trước": trong ~15 giây đường đi (300–900 m) và lệch hướng <= 50°
   void _updateNextCamera(Position p, double mps) {
     nextCamera = null;
     if (mps < 2) return; // đang đứng yên: không cảnh báo
     final warnDist = (mps * 15).clamp(300.0, 900.0).toDouble();
     NearbyCamera? best;
-    for (final c in _cameras) {
+    for (final c in cameras) {
       final d = distanceM(p.latitude, p.longitude, c.lat, c.lon);
       if (d > warnDist) continue;
       final b = bearingDeg(p.latitude, p.longitude, c.lat, c.lon);
-      if (angleDiffDeg(b, p.heading) > 50) continue;
+      if (angleDiffDeg(b, heading) > 50) continue;
       if (best == null || d < best.distanceM) best = NearbyCamera(c, d);
     }
     nextCamera = best;

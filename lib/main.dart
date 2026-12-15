@@ -1,35 +1,56 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import 'models.dart';
+import 'config.dart';
+import 'settings.dart';
 import 'tracker.dart';
+import 'ui/dashboard.dart';
+import 'ui/map_view.dart';
+import 'ui/settings_sheet.dart';
+import 'ui/theme.dart';
+import 'ui/widgets.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const SpeedWarningApp());
+  // Cho phép xoay ngang / dọc theo cảm biến
+  await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: AppColors.bg,
+    systemNavigationBarIconBrightness: Brightness.light,
+  ));
+  final settings = AppSettings();
+  await settings.load();
+  runApp(SpeedWarningApp(settings: settings));
 }
 
 class SpeedWarningApp extends StatelessWidget {
-  const SpeedWarningApp({super.key});
+  const SpeedWarningApp({super.key, required this.settings});
+
+  final AppSettings settings;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Cảnh báo tốc độ',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData.dark(useMaterial3: true),
-        home: const HomePage(),
+        theme: buildTheme(),
+        home: HomePage(settings: settings),
       );
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.settings});
+
+  final AppSettings settings;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  final tracker = Tracker();
+  late final Tracker tracker = Tracker(widget.settings);
 
   @override
   void initState() {
@@ -48,156 +69,168 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: tracker,
+      listenable: Listenable.merge([tracker, widget.settings]),
       builder: (context, _) {
-        final bg = tracker.isOver ? const Color(0xFFB71C1C) : const Color(0xFF101418);
+        final showMap = widget.settings.showMap && kHasMapsKey;
         return Scaffold(
-          backgroundColor: bg,
-          body: SafeArea(
-            child: Column(
-              children: [
-                _topBar(),
-                Expanded(child: Center(child: _center())),
-                _cameraBanner(),
-              ],
-            ),
+          body: LayoutBuilder(
+            builder: (context, box) {
+              final land = box.maxWidth > box.maxHeight;
+              void openSettings() => showSettingsSheet(context, tracker);
+
+              final header = _Header(
+                tracker: tracker,
+                settings: widget.settings,
+                onSettings: openSettings,
+              );
+
+              // Không có bản đồ: bảng đồng hồ chiếm cả màn hình
+              if (!showMap) {
+                return Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DashboardPanel(
+                        tracker: tracker,
+                        settings: widget.settings,
+                        landscape: land,
+                        fullScreen: true,
+                        onOpenSettings: openSettings,
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(bottom: false, child: header),
+                    ),
+                  ],
+                );
+              }
+
+              final panel = DashboardPanel(
+                tracker: tracker,
+                settings: widget.settings,
+                landscape: land,
+                fullScreen: false,
+                onOpenSettings: openSettings,
+              );
+
+              if (land) {
+                // Ngang: bản đồ bên trái, đồng hồ bên phải
+                return Stack(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(flex: 11, child: MapPanel(tracker: tracker)),
+                        Expanded(flex: 9, child: panel),
+                      ],
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      width: box.maxWidth * 11 / 20,
+                      child: SafeArea(bottom: false, right: false, child: header),
+                    ),
+                  ],
+                );
+              }
+
+              // Dọc: bản đồ phía trên, đồng hồ phía dưới
+              return Stack(
+                children: [
+                  Column(
+                    children: [
+                      Expanded(flex: 11, child: MapPanel(tracker: tracker)),
+                      Expanded(flex: 15, child: panel),
+                    ],
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SafeArea(bottom: false, child: header),
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
     );
   }
+}
 
-  Widget _topBar() => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Row(
-          children: [
-            Chip(
-              avatar: const Icon(Icons.place, size: 18),
-              label: Text(tracker.inCa ? 'California' : 'Ngoài California'),
-            ),
-            const Spacer(),
-            IconButton(onPressed: _openSettings, icon: const Icon(Icons.settings)),
-          ],
-        ),
-      );
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.tracker,
+    required this.settings,
+    required this.onSettings,
+  });
 
-  Widget _center() => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (tracker.error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16, left: 24, right: 24),
-              child: Text(
-                tracker.error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.amber, fontSize: 16),
-              ),
-            ),
-          Text(
-            tracker.hasFix ? tracker.speedMph.round().toString() : '--',
-            style: const TextStyle(fontSize: 140, fontWeight: FontWeight.bold, height: 1),
-          ),
-          const Text('mph', style: TextStyle(fontSize: 24, color: Colors.white70)),
-          const SizedBox(height: 32),
-          _limitSign(),
-        ],
-      );
+  final Tracker tracker;
+  final AppSettings settings;
+  final VoidCallback onSettings;
 
-  Widget _limitSign() => Container(
-        width: 120,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.black, width: 4),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'SPEED\nLIMIT',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: Colors.black, fontSize: 16, fontWeight: FontWeight.bold, height: 1),
-            ),
-            Text(
-              tracker.limitMph?.toString() ?? '--',
-              style: const TextStyle(
-                  color: Colors.black, fontSize: 56, fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-      );
-
-  Widget _cameraBanner() {
-    final c = tracker.nextCamera;
-    if (c == null) return const SizedBox(height: 24);
-    final red = c.camera.kind == CameraKind.redLight;
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade700,
-        borderRadius: BorderRadius.circular(16),
-      ),
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Row(
         children: [
-          const Icon(Icons.camera_alt, size: 36, color: Colors.black),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  red ? 'Camera đèn đỏ phía trước' : 'Camera đo tốc độ phía trước',
-                  style: const TextStyle(
-                      color: Colors.black, fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                Text(_fmtDist(c.distanceM),
-                    style: const TextStyle(color: Colors.black, fontSize: 16)),
-              ],
-            ),
+          _GpsChip(tracker: tracker),
+          const Spacer(),
+          RoundIconButton(
+            icon: settings.voice ? Icons.volume_up : Icons.volume_off,
+            onTap: () => settings.update(() => settings.voice = !settings.voice),
           ),
+          const SizedBox(width: 8),
+          RoundIconButton(icon: Icons.settings, onTap: onSettings),
         ],
       ),
     );
   }
+}
 
-  String _fmtDist(double m) {
-    final ft = m * 3.28084;
-    if (ft < 1000) return '${((ft / 50).round() * 50)} ft';
-    return '${(m / 1609.34).toStringAsFixed(1)} mi';
-  }
+class _GpsChip extends StatelessWidget {
+  const _GpsChip({required this.tracker});
 
-  void _openSettings() {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (_) => ListenableBuilder(
-        listenable: tracker,
-        builder: (context, _) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                title: const Text('Cảnh báo bằng giọng nói'),
-                value: !tracker.alerts.muted,
-                onChanged: tracker.setVoice,
-              ),
-              ListTile(
-                title: Text('Báo khi vượt giới hạn +${tracker.toleranceMph} mph'),
-                subtitle: Slider(
-                  value: tracker.toleranceMph.toDouble(),
-                  min: 0,
-                  max: 10,
-                  divisions: 10,
-                  label: '+${tracker.toleranceMph}',
-                  onChanged: (v) => tracker.setTolerance(v.round()),
-                ),
-              ),
-            ],
+  final Tracker tracker;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tracker;
+    String text;
+    Color color;
+    if (t.gpsLost) {
+      text = 'Mất tín hiệu GPS';
+      color = AppColors.danger;
+    } else if (!t.hasFix) {
+      text = 'Đang định vị…';
+      color = AppColors.warn;
+    } else {
+      final acc = t.accuracyM;
+      text = acc == null ? 'GPS' : 'GPS ±${acc.round()} m';
+      color = AppColors.ok;
+    }
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xE6131A22),
+        borderRadius: BorderRadius.circular(23),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-        ),
+          const SizedBox(width: 10),
+          Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }

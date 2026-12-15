@@ -1,0 +1,68 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum SpeedUnit { auto, mph, kmh }
+
+/// Cài đặt người dùng, lưu bằng SharedPreferences.
+class AppSettings extends ChangeNotifier {
+  SpeedUnit unit = SpeedUnit.auto;
+  int tolerance = 5; // ngưỡng báo vượt tốc độ (theo đơn vị đang hiển thị)
+  bool voice = true;
+  bool beep = true;
+  bool vibrate = true;
+  bool speedAlert = true;
+  bool cameraAlert = true;
+  bool limitChangeAlert = true;
+  bool gpsAlert = true;
+  bool english = false; // false: tiếng Việt, true: English
+  bool showMap = true;
+  double volume = 1.0;
+
+  SharedPreferences? _p;
+
+  Future<void> load() async {
+    try {
+      final p = _p = await SharedPreferences.getInstance();
+      final u = p.getInt('unit') ?? 0;
+      unit = SpeedUnit.values[(u < 0 || u >= SpeedUnit.values.length) ? 0 : u];
+      tolerance = p.getInt('tolerance') ?? tolerance;
+      voice = p.getBool('voice') ?? voice;
+      beep = p.getBool('beep') ?? beep;
+      vibrate = p.getBool('vibrate') ?? vibrate;
+      speedAlert = p.getBool('speedAlert') ?? speedAlert;
+      cameraAlert = p.getBool('cameraAlert') ?? cameraAlert;
+      limitChangeAlert = p.getBool('limitChangeAlert') ?? limitChangeAlert;
+      gpsAlert = p.getBool('gpsAlert') ?? gpsAlert;
+      english = p.getBool('english') ?? english;
+      showMap = p.getBool('showMap') ?? showMap;
+      volume = p.getDouble('volume') ?? volume;
+    } catch (_) {
+      // dùng giá trị mặc định
+    }
+  }
+
+  void update(void Function() change) {
+    change();
+    notifyListeners();
+    _save();
+  }
+
+  Future<void> _save() async {
+    final p = _p;
+    if (p == null) return;
+    try {
+      await p.setInt('unit', unit.index);
+      await p.setInt('tolerance', tolerance);
+      await p.setBool('voice', voice);
+      await p.setBool('beep', beep);
+      await p.setBool('vibrate', vibrate);
+      await p.setBool('speedAlert', speedAlert);
+      await p.setBool('cameraAlert', cameraAlert);
+      await p.setBool('limitChangeAlert', limitChangeAlert);
+      await p.setBool('gpsAlert', gpsAlert);
+      await p.setBool('english', english);
+      await p.setBool('showMap', showMap);
+      await p.setDouble('volume', volume);
+    } catch (_) {}
+  }
+}
