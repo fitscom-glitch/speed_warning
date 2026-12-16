@@ -1,2 +1,3 @@
-/// Được CI đặt bằng --dart-define=HAS_MAPS_KEY=true khi repo có secret MAPS_API_KEY.
-const bool kHasMapsKey = bool.fromEnvironment('HAS_MAPS_KEY');
+/// Key TomTom, CI truyền vào bằng --dart-define=TOMTOM_KEY=... (lấy từ GitHub secret TOMTOM_API_KEY).
+/// Để trống thì app chỉ dùng OpenStreetMap.
+const String kTomTomKey = String.fromEnvironment('TOMTOM_KEY');

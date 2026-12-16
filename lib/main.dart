@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import 'config.dart';
 import 'settings.dart';
 import 'tracker.dart';
 import 'ui/dashboard.dart';
@@ -71,7 +70,7 @@ class _HomePageState extends State<HomePage> {
     return ListenableBuilder(
       listenable: Listenable.merge([tracker, widget.settings]),
       builder: (context, _) {
-        final showMap = widget.settings.showMap && kHasMapsKey;
+        final showMap = widget.settings.showMap;
         return Scaffold(
           body: LayoutBuilder(
             builder: (context, box) {

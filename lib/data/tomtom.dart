@@ -1,0 +1,100 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config.dart';
+import '../models.dart';
+
+/// Giới hạn tốc độ từ TomTom Reverse Geocoding API (`returnSpeedLimit=true`).
+/// Phản hồi: addresses[0].address.speedLimit = "55.00MPH" hoặc "50.00KPH".
+/// Gói miễn phí: 2.500 yêu cầu/ngày, nên app tự đếm và dừng ở [dailyCap] để chừa biên an toàn.
+class TomTomSpeedLimit {
+  static const int dailyCap = 2400;
+
+  final http.Client _client = http.Client();
+  SharedPreferences? _p;
+  String _day = '';
+  int usedToday = 0;
+  DateTime? _blockedUntil;
+
+  bool get enabled => kTomTomKey.isNotEmpty;
+
+  bool get available =>
+      enabled &&
+      usedToday < dailyCap &&
+      (_blockedUntil == null || DateTime.now().isAfter(_blockedUntil!));
+
+  Future<void> load() async {
+    try {
+      _p = await SharedPreferences.getInstance();
+      _rollDay();
+    } catch (_) {}
+  }
+
+  String _today() {
+    final n = DateTime.now();
+    return '${n.year}-${n.month}-${n.day}';
+  }
+
+  void _rollDay() {
+    final today = _today();
+    if (_day == today) return;
+    _day = today;
+    final p = _p;
+    usedToday = (p != null && p.getString('tt_day') == today) ? (p.getInt('tt_count') ?? 0) : 0;
+  }
+
+  void _count() {
+    _rollDay();
+    usedToday++;
+    final p = _p;
+    if (p != null) {
+      p.setString('tt_day', _day);
+      p.setInt('tt_count', usedToday);
+    }
+  }
+
+  /// Trả về null nếu TomTom không có giới hạn cho đoạn đường này; ném lỗi nếu gọi thất bại.
+  Future<SpeedLimit?> fetch(double lat, double lon, {double? heading}) async {
+    _count();
+    final params = <String, String>{
+      'key': kTomTomKey,
+      'returnSpeedLimit': 'true',
+      'radius': '50',
+    };
+    if (heading != null) params['heading'] = heading.round().toString();
+    final uri = Uri.https('api.tomtom.com', '/search/2/reverseGeocode/$lat,$lon.json', params);
+
+    final res = await _client.get(uri).timeout(const Duration(seconds: 8));
+
+    if (res.statusCode == 429) {
+      _blockedUntil = DateTime.now().add(const Duration(minutes: 30));
+      throw Exception('HTTP 429 (quá giới hạn yêu cầu)');
+    }
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      _blockedUntil = DateTime.now().add(const Duration(hours: 6));
+      throw Exception('HTTP ${res.statusCode} (key sai hoặc hết hạn mức)');
+    }
+    if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+
+    final text = utf8.decode(res.bodyBytes, allowMalformed: true).trimLeft();
+    if (!text.startsWith('{')) throw Exception('phản hồi không phải JSON');
+    final json = jsonDecode(text) as Map;
+
+    final addrs = json['addresses'] as List?;
+    if (addrs == null || addrs.isEmpty) return null;
+    final address = (addrs.first as Map)['address'] as Map?;
+    return _parse(address?['speedLimit']?.toString());
+  }
+
+  /// "55.00MPH" -> 55 mph ; "50.00KPH" -> 50 km/h
+  static SpeedLimit? _parse(String? raw) {
+    if (raw == null) return null;
+    final m = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(MPH|KPH)', caseSensitive: false).firstMatch(raw);
+    if (m == null) return null;
+    final v = double.parse(m.group(1)!).round();
+    if (v <= 0) return null;
+    return SpeedLimit(v, m.group(2)!.toUpperCase() == 'MPH', source: 'TomTom');
+  }
+}

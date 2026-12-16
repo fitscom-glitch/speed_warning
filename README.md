@@ -1,6 +1,6 @@
 # Cảnh báo tốc độ (Flutter)
 
-Đồng hồ tốc độ GPS thời gian thực + bản đồ Google + cảnh báo giọng nói
+Đồng hồ tốc độ GPS thời gian thực + bản đồ OpenStreetMap + cảnh báo giọng nói
 (vượt tốc độ, camera tốc độ / đèn đỏ, đổi giới hạn, mất GPS). Hỗ trợ xoay ngang.
 
 ## Build trên GitHub
@@ -9,29 +9,35 @@
 3. Tải artifact **speed-warning-apk** → giải nén → cài `app-release.apk` lên điện thoại
    (bật "Cài từ nguồn không xác định"). APK ký bằng debug key, chỉ để thử nghiệm.
 
-## Bật bản đồ Google (cần API key)
-Không có key thì app vẫn chạy đầy đủ nhưng không hiện bản đồ.
-1. Vào https://console.cloud.google.com → tạo project → **APIs & Services → Library** →
-   bật **Maps SDK for Android** (cần gắn tài khoản thanh toán; Google có hạn mức miễn phí hằng tháng).
-2. **Credentials → Create credentials → API key**.
-   - Ở mục *Application restrictions* chọn **None** (debug key trên GitHub đổi mỗi lần build nên
-     không giới hạn theo SHA-1 được).
-   - Ở mục *API restrictions* chọn **Restrict key → Maps SDK for Android** để key không dùng được cho API khác.
-3. Trên GitHub: repo → **Settings → Secrets and variables → Actions → New repository secret**,
-   tên `MAPS_API_KEY`, dán key vào.
-4. Chạy lại workflow. Workflow tự chèn key vào AndroidManifest và bật bản đồ.
+## Bản đồ: miễn phí, không cần API key
+Dùng `flutter_map` với ô bản đồ OpenStreetMap, không cần cấu hình gì thêm.
+Máy chủ ô công cộng của OSM chỉ nên dùng cho mức độ nhẹ (xem tile usage policy của OSM);
+nếu phát hành rộng rãi hãy đổi `urlTemplate` trong `lib/ui/map_view.dart` sang nhà cung cấp ô riêng.
+
+## Giới hạn tốc độ từ TomTom (tuỳ chọn, khuyến nghị)
+Không có key thì app dùng OpenStreetMap; có key thì ưu tiên TomTom, lỗi hoặc hết hạn mức tự quay về OSM.
+1. Đăng ký tại https://developer.tomtom.com → tạo ứng dụng, lấy API key
+   (gói miễn phí, không cần thẻ: 2.500 yêu cầu không phải tile mỗi ngày).
+2. Trên GitHub: repo → **Settings → Secrets and variables → Actions → New repository secret**,
+   tên `TOMTOM_API_KEY`, dán key vào.
+3. Chạy lại workflow. Workflow truyền key vào app bằng `--dart-define=TOMTOM_KEY=...`.
+
+Lưu ý: key nằm trong file APK nên đừng chia sẻ APK công khai.
+App tự tiết kiệm hạn mức: chỉ hỏi lại khi đã đi đủ xa, nhớ kết quả 10 phút theo từng đoạn đường,
+đếm số yêu cầu mỗi ngày và dừng ở 2.400 (xem trong Cài đặt).
 
 ## Tính năng
-- Tự định vị theo GPS thật ở mọi nơi (không giới hạn California); tự chọn mph (Mỹ) / km/h.
-- Bản đồ Google bám theo xe, xoay theo hướng chạy, lớp giao thông, đánh dấu camera.
-- Hành trình: Bắt đầu / Dừng / Tiếp tục, vẽ đường đã đi, quãng đường, thời gian, tốc độ TB và tối đa.
+- Tự định vị theo GPS thật ở mọi nơi; tự chọn mph (Mỹ) / km/h.
+- Bản đồ bám theo xe, xoay theo hướng chạy, đánh dấu camera, vẽ đường đã đi.
+- Hành trình: Bắt đầu / Dừng / Tiếp tục, quãng đường, thời gian, tốc độ trung bình và tối đa.
 - Cảnh báo âm thanh: vượt tốc độ; camera báo xa (kèm khoảng cách) và báo gần; đổi giới hạn tốc độ;
   mất / có lại GPS. Tuỳ chỉnh giọng nói, âm báo, rung, âm lượng, ngôn ngữ (Việt / English).
 
 ## Dữ liệu
-- Tốc độ tối đa: OpenStreetMap `maxspeed` (mph hoặc km/h tuỳ tag).
+- Giới hạn tốc độ: TomTom Reverse Geocoding (`returnSpeedLimit`) → dự phòng OSM `maxspeed`
+  (chọn đường gần nhất; đường dân cư California chưa ghi thì ước tính 25 mph, hiển thị dấu `~`).
 - Camera: OSM (`highway=speed_camera`, `enforcement=*`) + danh sách riêng `assets/cameras_ca.json`:
   `[{"name":"...", "lat":37.77, "lon":-122.42, "type":"speed"}]` (`type`: `speed` | `redlight`).
-- Overpass API công cộng có giới hạn tần suất; bản chính thức nên tự host hoặc dùng nguồn trả phí.
+- Overpass: nhiều máy chủ dự phòng, máy chủ lỗi tự "nghỉ" rồi thử lại, truy vấn trùng được gộp.
 - Dữ liệu OSM theo giấy phép ODbL: cần ghi nguồn "© OpenStreetMap contributors".
 - Chỉ mang tính tham khảo, luôn tuân thủ biển báo thực tế.

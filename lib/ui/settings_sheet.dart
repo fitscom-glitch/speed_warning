@@ -112,18 +112,29 @@ class _SettingsBody extends StatelessWidget {
             _switch('Mất / có lại tín hiệu GPS', s.gpsAlert, (v) => s.gpsAlert = v, s),
 
             _title('Bản đồ'),
-            _switch(
-              'Hiện bản đồ Google',
-              s.showMap,
-              (v) => s.showMap = v,
-              s,
-              subtitle: kHasMapsKey
-                  ? null
-                  : 'Cần secret MAPS_API_KEY trong GitHub (xem README) rồi build lại.',
+            _switch('Hiện bản đồ (OpenStreetMap)', s.showMap, (v) => s.showMap = v, s),
+
+            _title('Nguồn giới hạn tốc độ'),
+            Text(
+              kTomTomKey.isEmpty
+                  ? 'Bản build này chưa có TOMTOM_API_KEY nên đang dùng OpenStreetMap.'
+                  : 'Ưu tiên TomTom, dự phòng OpenStreetMap. Hôm nay đã dùng '
+                      '${tracker.limitRepo.tomtom.usedToday} yêu cầu TomTom '
+                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400).',
+              style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
-            const SizedBox(height: 8),
+            if (kTomTomKey.isNotEmpty && tracker.limitRepo.tomtomError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Lỗi TomTom gần nhất: ${tracker.limitRepo.tomtomError}',
+                  style: const TextStyle(color: AppColors.warn, fontSize: 12),
+                ),
+              ),
+            const SizedBox(height: 16),
             const Text(
-              'Dữ liệu giới hạn tốc độ và camera: © OpenStreetMap contributors. '
+              'Bản đồ, camera và dữ liệu dự phòng: © OpenStreetMap contributors. '
+              'Giới hạn tốc độ: TomTom / OpenStreetMap. '
               'Chỉ mang tính tham khảo, hãy luôn tuân thủ biển báo thực tế.',
               style: TextStyle(color: AppColors.textDim, fontSize: 12),
             ),

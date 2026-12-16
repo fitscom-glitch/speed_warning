@@ -30,8 +30,6 @@ jobs:
           rm -rf test
 
       - name: Patch AndroidManifest
-        env:
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: python3 tool/patch_android.py
 
       - run: flutter pub get
@@ -39,8 +37,11 @@ jobs:
       - name: Analyze (không chặn build)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      # TOMTOM_API_KEY (GitHub secret) là tuỳ chọn: không có thì app dùng OpenStreetMap
       - name: Build release APK
-        run: flutter build apk --release --dart-define=HAS_MAPS_KEY=${{ secrets.MAPS_API_KEY != '' }}
+        env:
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+        run: flutter build apk --release --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY"
 
       - uses: actions/upload-artifact@v4
         with:

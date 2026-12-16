@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,7 +25,7 @@ class Tracker extends ChangeNotifier {
 
   final AppSettings settings;
   late final AlertManager alerts;
-  final _limitRepo = SpeedLimitRepository();
+  final limitRepo = SpeedLimitRepository();
   final _camRepo = CameraRepository();
 
   // --- Trạng thái GPS
@@ -129,6 +130,7 @@ class Tracker extends ChangeNotifier {
     if (!_inited) {
       _inited = true;
       await _camRepo.loadLocal();
+      await limitRepo.init();
       await alerts.init();
     }
     _watchdog ??= Timer.periodic(const Duration(seconds: 4), (_) => _checkGps());
@@ -220,7 +222,7 @@ class Tracker extends ChangeNotifier {
     if (!p.heading.isNaN && p.heading >= 0 && mps > 1.5) heading = p.heading;
     inUs = inUnitedStates(p.latitude, p.longitude);
 
-    _maybeRefreshLimit(p);
+    _maybeRefreshLimit(p, mps);
     _maybeRefreshCameras(p);
     _updateNextCamera(p, mps);
     _recordTrip(p, mps);
@@ -283,37 +285,46 @@ class Tracker extends ChangeNotifier {
 
   // ---------------------------------------------------------------- Tốc độ tối đa
 
-  // Làm mới khi đi >30 m hoặc quá 15 giây (tối thiểu cách nhau 4 giây để không dồn dập Overpass)
-  void _maybeRefreshLimit(Position p) {
+  // Tiết kiệm hạn mức API (TomTom miễn phí 2.500 yêu cầu/ngày): chỉ hỏi lại khi đã đi đủ xa
+  // (xa hơn khi chạy nhanh), tối thiểu cách nhau 5 giây. Đứng yên thì không hỏi lại;
+  // chưa có dữ liệu thì thử lại sau 20 giây, đã có thì làm mới sau 3 phút.
+  void _maybeRefreshLimit(Position p, double mps) {
     if (_limitBusy) return;
     final now = DateTime.now();
     final since = now.difference(_limitAt);
-    if (since < const Duration(seconds: 4)) return;
+    if (since < const Duration(seconds: 5)) return;
     final moved = _limitPos == null
         ? double.infinity
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
-    if (moved < 30 && since < const Duration(seconds: 15)) return;
+    final needMove = math.max(60.0, mps * 6);
+    if (moved < needMove) {
+      final retry = limit != null ? const Duration(minutes: 3) : const Duration(seconds: 20);
+      if (since < retry) return;
+    }
     _limitBusy = true;
     _limitPos = p;
     _limitAt = now;
-    _refreshLimit(p);
+    _refreshLimit(p, mps);
   }
 
-  Future<void> _refreshLimit(Position p) async {
+  Future<void> _refreshLimit(Position p, double mps) async {
     if (limit == null) {
       limitLookup = LimitLookup.loading;
       notifyListeners();
     }
     try {
-      final l = await _limitRepo.fetch(p.latitude, p.longitude);
+      final l = await limitRepo.fetch(
+        p.latitude,
+        p.longitude,
+        heading: mps > 2 ? heading : null,
+      );
       limitLookup = l == null ? LimitLookup.none : LimitLookup.ok;
       limitError = null;
       _applyLimit(l);
     } catch (e) {
-      // lỗi mạng / máy chủ: giữ giá trị cũ, báo lỗi lên màn hình và thử lại sau ~25 giây
+      // lỗi mạng / máy chủ: giữ giá trị cũ, báo lỗi lên màn hình, thử lại sau
       limitLookup = LimitLookup.error;
       limitError = e.toString().replaceFirst('Exception: ', '');
-      _limitAt = DateTime.now().add(const Duration(seconds: 10));
     } finally {
       _limitBusy = false;
       notifyListeners();

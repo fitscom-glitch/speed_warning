@@ -26,9 +26,12 @@ class NearbyCamera {
 
 /// Tốc độ tối đa của đoạn đường, giữ nguyên đơn vị gốc của dữ liệu OSM.
 class SpeedLimit {
-  const SpeedLimit(this.value, this.mph, {this.estimated = false});
+  const SpeedLimit(this.value, this.mph, {this.estimated = false, this.source = ''});
   final int value;
   final bool mph;
+
+  /// Nguồn dữ liệu: 'TomTom' hoặc 'OpenStreetMap'.
+  final String source;
 
   /// true: OSM chưa ghi maxspeed, giá trị suy ra theo luật mặc định (vd. đường dân cư California 25 mph).
   final bool estimated;

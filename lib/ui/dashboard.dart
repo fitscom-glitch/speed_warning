@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
-import '../config.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../tracker.dart';
@@ -69,10 +68,6 @@ class DashboardPanel extends StatelessWidget {
               _CameraCard(cam: t.nextCamera, units: t.units),
               const SizedBox(height: 12),
               _TripCard(tracker: t),
-              if (settings.showMap && !kHasMapsKey) ...[
-                const SizedBox(height: 12),
-                _MapKeyHint(onTap: onOpenSettings),
-              ],
             ],
           );
 
@@ -129,46 +124,60 @@ class _SpeedBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = tracker;
     final signW = math.max(78.0, math.min(104.0, width - gauge - 12));
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    final err = (t.limitValue == null &&
+            t.limitLookup == LimitLookup.error &&
+            t.limitError != null)
+        ? t.limitError
+        : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SpeedGauge(
-          size: gauge,
-          speed: t.speed,
-          units: t.units,
-          limit: t.limitValue,
-          state: t.speedState,
-          hasFix: t.hasFix,
-        ),
-        Column(
-          mainAxisSize: MainAxisSize.min,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            LimitSign(
+            SpeedGauge(
+              size: gauge,
+              speed: t.speed,
+              units: t.units,
               limit: t.limitValue,
-              mph: t.mph,
-              width: signW,
-              estimated: t.limit?.estimated ?? false,
+              state: t.speedState,
+              hasFix: t.hasFix,
             ),
-            const SizedBox(height: 12),
-            _StatusChip(tracker: t, width: signW + 16),
-            if (t.limitValue == null &&
-                t.limitLookup == LimitLookup.error &&
-                t.limitError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: SizedBox(
-                  width: signW + 16,
-                  child: Text(
-                    t.limitError!,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 10, color: AppColors.textDim),
-                  ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LimitSign(
+                  limit: t.limitValue,
+                  mph: t.mph,
+                  width: signW,
+                  estimated: t.limit?.estimated ?? false,
                 ),
-              ),
+                const SizedBox(height: 12),
+                _StatusChip(tracker: t, width: signW + 16),
+                if (t.limit != null && t.limit!.source.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      t.limit!.source,
+                      style: const TextStyle(fontSize: 10, color: AppColors.textDim),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
+        if (err != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              err,
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: AppColors.textDim),
+            ),
+          ),
       ],
     );
   }
@@ -459,40 +468,6 @@ class _ErrorCard extends StatelessWidget {
             child: Text(t.permissionForever ? 'Mở cài đặt' : 'Thử lại'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _MapKeyHint extends StatelessWidget {
-  const _MapKeyHint({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.accent.withAlpha(24),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.accent.withAlpha(90)),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.map_outlined, color: AppColors.accent),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Bản đồ Google chưa bật: bản build này chưa có MAPS_API_KEY. Chạm để xem hướng dẫn.',
-                style: TextStyle(fontSize: 13, color: AppColors.textDim),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
