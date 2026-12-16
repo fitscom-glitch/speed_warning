@@ -12,6 +12,8 @@ import 'models.dart';
 import 'settings.dart';
 import 'units.dart';
 
+enum LimitLookup { idle, loading, ok, none, error }
+
 /// Gom GPS + tốc độ tối đa + camera + hành trình + cảnh báo; UI chỉ lắng nghe đối tượng này.
 class Tracker extends ChangeNotifier {
   Tracker(this.settings) {
@@ -39,6 +41,8 @@ class Tracker extends ChangeNotifier {
 
   // --- Dữ liệu đường / camera
   SpeedLimit? limit;
+  LimitLookup limitLookup = LimitLookup.idle;
+  String? limitError;
   NearbyCamera? nextCamera;
   List<Camera> cameras = const [];
   int camVersion = 0;
@@ -296,14 +300,23 @@ class Tracker extends ChangeNotifier {
   }
 
   Future<void> _refreshLimit(Position p) async {
+    if (limit == null) {
+      limitLookup = LimitLookup.loading;
+      notifyListeners();
+    }
     try {
       final l = await _limitRepo.fetch(p.latitude, p.longitude);
+      limitLookup = l == null ? LimitLookup.none : LimitLookup.ok;
+      limitError = null;
       _applyLimit(l);
-      notifyListeners();
-    } catch (_) {
-      // lỗi mạng: giữ giá trị cũ
+    } catch (e) {
+      // lỗi mạng / máy chủ: giữ giá trị cũ, báo lỗi lên màn hình và thử lại sau ~25 giây
+      limitLookup = LimitLookup.error;
+      limitError = e.toString().replaceFirst('Exception: ', '');
+      _limitAt = DateTime.now().add(const Duration(seconds: 10));
     } finally {
       _limitBusy = false;
+      notifyListeners();
     }
   }
 

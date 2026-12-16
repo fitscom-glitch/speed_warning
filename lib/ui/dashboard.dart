@@ -143,9 +143,30 @@ class _SpeedBlock extends StatelessWidget {
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            LimitSign(limit: t.limitValue, mph: t.mph, width: signW),
+            LimitSign(
+              limit: t.limitValue,
+              mph: t.mph,
+              width: signW,
+              estimated: t.limit?.estimated ?? false,
+            ),
             const SizedBox(height: 12),
             _StatusChip(tracker: t, width: signW + 16),
+            if (t.limitValue == null &&
+                t.limitLookup == LimitLookup.error &&
+                t.limitError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: SizedBox(
+                  width: signW + 16,
+                  child: Text(
+                    t.limitError!,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 10, color: AppColors.textDim),
+                  ),
+                ),
+              ),
           ],
         ),
       ],
@@ -168,14 +189,31 @@ class _StatusChip extends StatelessWidget {
       text = 'Đang chờ GPS';
       color = AppColors.warn;
     } else if (t.limitValue == null) {
-      text = 'Chưa có giới hạn';
-      color = AppColors.textDim;
+      switch (t.limitLookup) {
+        case LimitLookup.error:
+          text = 'Lỗi tải dữ liệu';
+          color = AppColors.warn;
+          break;
+        case LimitLookup.none:
+          text = 'OSM chưa có giới hạn';
+          color = AppColors.textDim;
+          break;
+        case LimitLookup.idle:
+        case LimitLookup.loading:
+        case LimitLookup.ok:
+          text = 'Đang tải giới hạn…';
+          color = AppColors.textDim;
+          break;
+      }
     } else if (t.isOver) {
       text = 'QUÁ TỐC ĐỘ';
       color = AppColors.danger;
     } else if (t.speedState == SpeedState.near) {
       text = 'Sát giới hạn';
       color = AppColors.warn;
+    } else if (t.limit?.estimated ?? false) {
+      text = 'Ước tính';
+      color = AppColors.textDim;
     } else {
       text = 'Trong giới hạn';
       color = AppColors.ok;

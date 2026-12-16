@@ -26,9 +26,12 @@ class NearbyCamera {
 
 /// Tốc độ tối đa của đoạn đường, giữ nguyên đơn vị gốc của dữ liệu OSM.
 class SpeedLimit {
-  const SpeedLimit(this.value, this.mph);
+  const SpeedLimit(this.value, this.mph, {this.estimated = false});
   final int value;
   final bool mph;
+
+  /// true: OSM chưa ghi maxspeed, giá trị suy ra theo luật mặc định (vd. đường dân cư California 25 mph).
+  final bool estimated;
 
   /// Đổi sang đơn vị hiển thị (làm tròn bội số 5 khi phải quy đổi).
   int inUnit(bool toMph) {
@@ -37,7 +40,7 @@ class SpeedLimit {
     return (converted / 5).round() * 5;
   }
 
-  String get key => '$value${mph ? 'mph' : 'kmh'}';
+  String get key => '$value${mph ? 'mph' : 'kmh'}${estimated ? 'e' : ''}';
 }
 
 class TripPoint {

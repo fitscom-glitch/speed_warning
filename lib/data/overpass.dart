@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 const _endpoints = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
 ];
 
 /// Chạy một truy vấn Overpass (OpenStreetMap), thử lần lượt các máy chủ.

@@ -188,15 +188,17 @@ class LimitSign extends StatelessWidget {
     required this.limit,
     required this.mph,
     required this.width,
+    this.estimated = false,
   });
 
   final int? limit;
   final bool mph;
   final double width;
+  final bool estimated; // true: giá trị ước tính, hiển thị kèm dấu ~
 
   @override
   Widget build(BuildContext context) {
-    final text = limit?.toString() ?? '--';
+    final text = limit == null ? '--' : (estimated ? '~$limit' : '$limit');
     if (mph) {
       return Container(
         width: width,
