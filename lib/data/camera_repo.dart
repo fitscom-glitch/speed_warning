@@ -4,11 +4,15 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../geo.dart';
 import '../models.dart';
 import 'overpass.dart';
+import 'sanjose_cameras.dart';
 
 /// Camera đo tốc độ / đèn đỏ: gộp dữ liệu OSM (online) với danh sách tự thêm
 /// trong assets/cameras_ca.json (offline, ví dụ vị trí do các thành phố công bố).
 class CameraRepository {
   List<Camera> _local = const [];
+
+  /// Nguồn chính thức của thành phố San José (chỉ tải khi đang ở khu vực đó).
+  final SanJoseCameras sanJose = SanJoseCameras();
 
   Future<void> loadLocal() async {
     try {
@@ -55,6 +59,13 @@ class CameraRepository {
     } catch (_) {
       // Không có mạng: vẫn dùng danh sách local bên dưới
     }
+    // Dữ liệu chính thức của thành phố được ưu tiên: thay thế điểm OSM trùng (<40 m)
+    try {
+      for (final c in await sanJose.nearby(lat, lon, radiusM.toDouble())) {
+        result.removeWhere((r) => distanceM(r.lat, r.lon, c.lat, c.lon) < 40);
+        result.add(c);
+      }
+    } catch (_) {}
     for (final c in _localNear(lat, lon, radiusM.toDouble())) {
       final dup = result.any((r) => distanceM(r.lat, r.lon, c.lat, c.lon) < 30);
       if (!dup) result.add(c);

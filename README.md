@@ -38,6 +38,9 @@ App tự tiết kiệm hạn mức: chỉ hỏi lại khi đã đi đủ xa, nh�
   (chọn đường gần nhất; đường dân cư California chưa ghi thì ước tính 25 mph, hiển thị dấu `~`).
 - Camera: OSM (`highway=speed_camera`, `enforcement=*`) + danh sách riêng `assets/cameras_ca.json`:
   `[{"name":"...", "lat":37.77, "lon":-122.42, "type":"speed"}]` (`type`: `speed` | `redlight`).
+- Camera San José: khi bạn ở khu vực San José, app tự tải lớp dữ liệu công khai
+  `DOT.SpeedSafetyCameras` của Sở Giao thông thành phố (geo.sanjoseca.gov, ArcGIS REST), nhớ 6 giờ,
+  ưu tiên hơn điểm OSM trùng. Trạng thái tải hiện trong Cài đặt → Camera tốc độ.
 - Overpass: nhiều máy chủ dự phòng, máy chủ lỗi tự "nghỉ" rồi thử lại, truy vấn trùng được gộp.
 - Dữ liệu OSM theo giấy phép ODbL: cần ghi nguồn "© OpenStreetMap contributors".
 - Chỉ mang tính tham khảo, luôn tuân thủ biển báo thực tế.

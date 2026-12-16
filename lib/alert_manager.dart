@@ -17,6 +17,7 @@ class AlertManager {
 
   DateTime? _overSince;
   DateTime? _lastSpeedAlert;
+  DateTime? _lastCamAnnounce;
   final Map<String, int> _camStage = {};
   final Map<String, DateTime> _camAt = {};
 
@@ -99,6 +100,11 @@ class AlertManager {
       // Báo xa: nói rõ loại camera và khoảng cách
       _camStage[id] = 1;
       _camAt[id] = now;
+      // hai camera sát nhau (2 chiều cùng một điểm): chỉ báo xa một lần trong 25 giây
+      final recent = _lastCamAnnounce != null &&
+          now.difference(_lastCamAnnounce!) < const Duration(seconds: 25);
+      if (recent) return;
+      _lastCamAnnounce = now;
       final d = Units(mph).spokenDistance(cam.distanceM, _vi);
       final what = _vi ? (red ? 'đèn đỏ' : 'đo tốc độ') : (red ? 'red light' : 'speed');
       _cue(_vi ? 'Phía trước $d có camera $what.' : 'Caution, $what camera ahead, $d.');

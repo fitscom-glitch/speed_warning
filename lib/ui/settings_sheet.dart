@@ -131,6 +131,19 @@ class _SettingsBody extends StatelessWidget {
                   style: const TextStyle(color: AppColors.warn, fontSize: 12),
                 ),
               ),
+            _title('Camera tốc độ'),
+            const Text(
+              'Camera lấy từ OpenStreetMap, danh sách riêng trong app và dữ liệu chính thức '
+              'của thành phố San José (tự cập nhật khi bạn ở khu vực này).',
+              style: TextStyle(color: AppColors.textDim, fontSize: 13),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                tracker.camRepo.sanJose.status,
+                style: const TextStyle(color: AppColors.accent, fontSize: 12),
+              ),
+            ),
             const SizedBox(height: 16),
             const Text(
               'Bản đồ, camera và dữ liệu dự phòng: © OpenStreetMap contributors. '

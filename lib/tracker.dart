@@ -26,7 +26,7 @@ class Tracker extends ChangeNotifier {
   final AppSettings settings;
   late final AlertManager alerts;
   final limitRepo = SpeedLimitRepository();
-  final _camRepo = CameraRepository();
+  final camRepo = CameraRepository();
 
   // --- Trạng thái GPS
   bool hasFix = false;
@@ -129,7 +129,7 @@ class Tracker extends ChangeNotifier {
   Future<void> start() async {
     if (!_inited) {
       _inited = true;
-      await _camRepo.loadLocal();
+      await camRepo.loadLocal();
       await limitRepo.init();
       await alerts.init();
     }
@@ -377,7 +377,7 @@ class Tracker extends ChangeNotifier {
 
   Future<void> _refreshCameras(Position p) async {
     try {
-      cameras = await _camRepo.fetchNearby(p.latitude, p.longitude);
+      cameras = await camRepo.fetchNearby(p.latitude, p.longitude);
       camVersion++;
       notifyListeners();
     } finally {

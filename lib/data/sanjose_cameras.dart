@@ -1,0 +1,155 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../geo.dart';
+import '../models.dart';
+
+/// Camera tốc độ / đèn đỏ chính thức của thành phố San José: lớp ArcGIS công khai
+/// "DOT.SpeedSafetyCameras" (geo.sanjoseca.gov) do Sở Giao thông thành phố cập nhật.
+/// Tải một lần rồi nhớ 6 giờ; chỉ gọi khi người dùng đang ở khu vực San José.
+class SanJoseCameras {
+  static const _url =
+      'https://geo.sanjoseca.gov/server/rest/services/DOT/DOT_TrafficSignalsParkingOpsLayers/MapServer/26/query';
+  static const _ttl = Duration(hours: 6);
+
+  List<Camera> _all = const [];
+  DateTime? _loadedAt;
+  bool _busy = false;
+
+  /// Trạng thái hiển thị trong Cài đặt.
+  String status = 'Chưa tải (chỉ tải khi ở khu vực San José)';
+
+  static bool covers(double lat, double lon) =>
+      lat >= 37.05 && lat <= 37.55 && lon >= -122.15 && lon <= -121.50;
+
+  Future<List<Camera>> nearby(double lat, double lon, double radiusM) async {
+    if (!covers(lat, lon)) return const [];
+    final at = _loadedAt;
+    if (at == null || DateTime.now().difference(at) > _ttl) {
+      await _load();
+    }
+    return _all.where((c) => distanceM(lat, lon, c.lat, c.lon) <= radiusM).toList();
+  }
+
+  Future<void> _load() async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final uri = Uri.parse(_url).replace(queryParameters: {
+        'where': '1=1',
+        'outFields': '*',
+        'outSR': '4326', // kinh/vĩ độ WGS84
+        'returnGeometry': 'true',
+        'f': 'json',
+      });
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'SpeedWarning/1.2 (Flutter app)'})
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final text = utf8.decode(res.bodyBytes, allowMalformed: true).trimLeft();
+      if (!text.startsWith('{')) throw Exception('phản hồi không phải JSON');
+      final json = jsonDecode(text) as Map<String, dynamic>;
+      if (json['error'] != null) throw Exception('máy chủ báo lỗi: ${_snip(json['error'].toString())}');
+
+      final cams = _parse(json);
+      _all = cams;
+      _loadedAt = DateTime.now();
+      final n = DateTime.now();
+      final hh = n.hour.toString().padLeft(2, '0');
+      final mm = n.minute.toString().padLeft(2, '0');
+      status = 'San José: ${cams.length} camera (tải lúc $hh:$mm)';
+    } catch (e) {
+      status = 'San José: lỗi tải (${_snip(e.toString().replaceFirst('Exception: ', ''))})';
+      // thử lại sau 10 phút; trong lúc đó vẫn dùng dữ liệu cũ nếu có
+      _loadedAt = DateTime.now().subtract(_ttl).add(const Duration(minutes: 10));
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static String _snip(String s) {
+    final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return t.length > 60 ? '${t.substring(0, 60)}…' : t;
+  }
+
+  /// Đọc cả định dạng ArcGIS JSON (attributes + geometry x/y) lẫn GeoJSON (properties + coordinates).
+  /// Tên trường chưa biết trước nên nhận diện theo từ khoá:
+  /// - loại: có chữ "red light"/"RLR" trong bất kỳ giá trị chữ nào → camera đèn đỏ, còn lại → camera tốc độ
+  /// - trạng thái: bỏ điểm đang "proposed / planned / future / pending / removed ..."
+  /// - tên: trường có chữ name / location / street / address / intersection
+  List<Camera> _parse(Map<String, dynamic> json) {
+    final out = <Camera>[];
+    final feats = (json['features'] as List?) ?? const [];
+    var i = 0;
+    for (final f in feats) {
+      i++;
+      if (f is! Map) continue;
+      final attrs = ((f['attributes'] ?? f['properties']) as Map?) ?? const {};
+      final pt = _point(f['geometry'] as Map?);
+      if (pt == null) continue;
+      final lat = pt[0];
+      final lon = pt[1];
+      if (!covers(lat, lon)) continue; // sai hệ toạ độ hoặc ngoài khu vực
+
+      var skip = false;
+      var red = false;
+      String? name;
+      Object? oid;
+      for (final e in attrs.entries) {
+        final key = e.key.toString().toLowerCase();
+        final v = e.value;
+        if (key == 'objectid') oid = v;
+        if (v is! String || v.trim().isEmpty) continue;
+        final val = v.trim();
+        if (RegExp(r'red[\s_-]*light|\brlr\b', caseSensitive: false).hasMatch(val)) red = true;
+        if (RegExp(r'status|state|phase|stage').hasMatch(key) &&
+            RegExp(r'propos|plan|future|pending|not\s*(yet\s*)?install|remov|decommission|inactive|cancel',
+                    caseSensitive: false)
+                .hasMatch(val)) {
+          skip = true;
+        }
+        if (name == null && RegExp(r'name|location|street|address|intersection').hasMatch(key)) {
+          name = val;
+        }
+      }
+      if (skip) continue;
+
+      final kind = red ? CameraKind.redLight : CameraKind.speed;
+      // mỗi điểm có 2 camera (2 chiều) nằm sát nhau: gộp lại để bản đồ gọn và không báo hai lần
+      final dup = out.any((c) => c.kind == kind && distanceM(c.lat, c.lon, lat, lon) < 25);
+      if (dup) continue;
+      out.add(Camera(
+        id: 'sj_${oid ?? i}',
+        lat: lat,
+        lon: lon,
+        kind: kind,
+        name: name == null ? 'San José' : 'San José • $name',
+      ));
+    }
+    return out;
+  }
+
+  /// Trả về [lat, lon] hoặc null.
+  static List<double>? _point(Map? g) {
+    if (g == null) return null;
+    double? x, y;
+    if (g['x'] is num && g['y'] is num) {
+      x = (g['x'] as num).toDouble();
+      y = (g['y'] as num).toDouble();
+    } else {
+      // GeoJSON Point / ArcGIS multipoint / polyline: lấy toạ độ đầu tiên
+      Object? c = g['coordinates'] ?? g['points'] ?? g['paths'];
+      while (c is List && c.isNotEmpty && c.first is List) {
+        c = c.first;
+      }
+      if (c is List && c.length >= 2 && c[0] is num && c[1] is num) {
+        x = (c[0] as num).toDouble();
+        y = (c[1] as num).toDouble();
+      }
+    }
+    if (x == null || y == null) return null;
+    if (y < -90 || y > 90 || x < -180 || x > 180) return null;
+    return [y, x];
+  }
+}
