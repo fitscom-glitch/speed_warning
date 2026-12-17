@@ -28,6 +28,9 @@ class SanJoseCameras {
       ? _status
       : '$_status • danh sách dự phòng: ${list.resolvedCount}/${list.total} vị trí đã định vị';
 
+  /// Đã tải xong dữ liệu chính thức ít nhất một lần.
+  bool get loaded => _all.isNotEmpty;
+
   static bool covers(double lat, double lon) =>
       lat >= 37.05 && lat <= 37.55 && lon >= -122.15 && lon <= -121.50;
 
@@ -70,6 +73,7 @@ class SanJoseCameras {
   Future<void> _load() async {
     if (_busy) return;
     _busy = true;
+    if (_all.isEmpty) _status = 'Đang tải…';
     try {
       final uri = Uri.parse(_url).replace(queryParameters: {
         'where': '1=1',
@@ -96,8 +100,11 @@ class SanJoseCameras {
       _status = 'San José: ${cams.length} camera chính thức (tải lúc $hh:$mm)';
     } catch (e) {
       _status = 'San José: lỗi tải dữ liệu chính thức (${_snip(e.toString().replaceFirst('Exception: ', ''))})';
-      // thử lại sau 10 phút; trong lúc đó vẫn dùng dữ liệu cũ nếu có
-      _loadedAt = DateTime.now().subtract(_ttl).add(const Duration(minutes: 10));
+      // chưa có dữ liệu nào: để lần gọi sau (tracker thử lại mỗi 30 giây) tải lại ngay;
+      // đã có dữ liệu cũ thì dùng tiếp và thử lại sau 10 phút
+      _loadedAt = _all.isEmpty
+          ? null
+          : DateTime.now().subtract(_ttl).add(const Duration(minutes: 10));
     } finally {
       _busy = false;
     }

@@ -38,6 +38,10 @@ class CameraRepository {
 
   Future<List<Camera>> fetchNearby(double lat, double lon, {int radiusM = 4000}) async {
     final result = <Camera>[];
+    // San José chạy song song với Overpass (Overpass có thể mất vài chục giây khi máy chủ bận)
+    final sjFuture = sanJose
+        .nearby(lat, lon, radiusM.toDouble())
+        .catchError((_) => <Camera>[]);
     try {
       final q = '[out:json][timeout:15];('
           'node(around:$radiusM,$lat,$lon)["highway"="speed_camera"];'
@@ -61,7 +65,7 @@ class CameraRepository {
     }
     // Dữ liệu chính thức của thành phố được ưu tiên: thay thế điểm OSM trùng (<40 m)
     try {
-      for (final c in await sanJose.nearby(lat, lon, radiusM.toDouble())) {
+      for (final c in await sjFuture) {
         result.removeWhere((r) => distanceM(r.lat, r.lon, c.lat, c.lon) < 40);
         result.add(c);
       }

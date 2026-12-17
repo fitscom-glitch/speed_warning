@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'alert_manager.dart';
 import 'data/camera_repo.dart';
+import 'data/sanjose_cameras.dart';
 import 'data/speed_limit_repo.dart';
 import 'geo.dart';
 import 'models.dart';
@@ -388,7 +389,11 @@ class Tracker extends ChangeNotifier {
     final moved = _camCenter == null
         ? double.infinity
         : distanceM(_camCenter!.latitude, _camCenter!.longitude, p.latitude, p.longitude);
-    if (moved < 1500 && now.difference(_camAt) < const Duration(minutes: 10)) return;
+    // đang ở khu vực San José mà chưa tải được dữ liệu chính thức: thử lại sau 30 giây
+    final needSj = SanJoseCameras.covers(p.latitude, p.longitude) &&
+        !camRepo.sanJose.loaded &&
+        now.difference(_camAt) >= const Duration(seconds: 30);
+    if (!needSj && moved < 1500 && now.difference(_camAt) < const Duration(minutes: 10)) return;
     _camBusy = true;
     _camCenter = p;
     _camAt = now;
