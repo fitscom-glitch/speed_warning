@@ -24,7 +24,7 @@ class _SettingsBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = tracker.settings;
     return ListenableBuilder(
-      listenable: s,
+      listenable: Listenable.merge([s, tracker]),
       builder: (context, _) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         child: Column(
@@ -151,6 +151,17 @@ class _SettingsBody extends StatelessWidget {
               child: Text(
                 tracker.camRepo.sanJose.status,
                 style: const TextStyle(color: AppColors.accent, fontSize: 12),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: tracker.testSanJose,
+                  icon: const Icon(Icons.cloud_download_outlined),
+                  label: const Text('Tải thử camera San José'),
+                ),
               ),
             ),
             const SizedBox(height: 16),

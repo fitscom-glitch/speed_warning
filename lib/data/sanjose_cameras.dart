@@ -31,8 +31,25 @@ class SanJoseCameras {
   static bool covers(double lat, double lon) =>
       lat >= 37.05 && lat <= 37.55 && lon >= -122.15 && lon <= -121.50;
 
+  /// Tải ngay, bất kể đang ở đâu (nút "Tải thử" trong Cài đặt) để kiểm tra nguồn dữ liệu.
+  Future<void> testLoad() async {
+    _status = 'Đang tải…';
+    await _load();
+    if (_all.length < 20) {
+      // dữ liệu chính thức thiếu: bắt đầu định vị danh sách dự phòng theo tên đường
+      await list.nearby(37.3382, -121.8863, 30000);
+    }
+  }
+
   Future<List<Camera>> nearby(double lat, double lon, double radiusM) async {
-    if (!covers(lat, lon)) return const [];
+    if (!covers(lat, lon)) {
+      if (_loadedAt == null) {
+        final km = (distanceM(lat, lon, 37.3382, -121.8863) / 1000).round();
+        _status = 'Chưa tải: bạn đang cách trung tâm San José khoảng $km km '
+            '(tự tải khi vào khu vực San José)';
+      }
+      return const [];
+    }
     final at = _loadedAt;
     if (at == null || DateTime.now().difference(at) > _ttl) {
       await _load();

@@ -127,6 +127,14 @@ class Tracker extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Nút "Tải thử camera San José" trong Cài đặt.
+  Future<void> testSanJose() async {
+    final f = camRepo.sanJose.testLoad();
+    notifyListeners();
+    await f;
+    notifyListeners();
+  }
+
   void _onSettings() {
     if (_english != settings.english) {
       _english = settings.english;
