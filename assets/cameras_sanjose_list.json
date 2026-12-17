@@ -1,0 +1,392 @@
+[
+ {
+  "n": 1,
+  "kind": "speed",
+  "district": 1,
+  "street": "Saratoga Avenue",
+  "rel": "south_of",
+  "cross": [
+   "Country Lane"
+  ]
+ },
+ {
+  "n": 2,
+  "kind": "speed",
+  "district": 1,
+  "street": "Saratoga Avenue",
+  "rel": "south_of",
+  "cross": [
+   "Olga Drive"
+  ]
+ },
+ {
+  "n": 3,
+  "kind": "speed",
+  "district": 2,
+  "street": "Blossom Hill Road",
+  "rel": "west_of",
+  "cross": [
+   "Calpine Street"
+  ]
+ },
+ {
+  "n": 4,
+  "kind": "speed",
+  "district": 2,
+  "street": "Monterey Road",
+  "rel": "between",
+  "cross": [
+   "Flintwell Way",
+   "Ford Road"
+  ]
+ },
+ {
+  "n": 5,
+  "kind": "speed",
+  "district": 3,
+  "street": "Santa Clara Street",
+  "rel": "between",
+  "cross": [
+   "15th Street",
+   "19th Street"
+  ]
+ },
+ {
+  "n": 6,
+  "kind": "speed",
+  "district": 3,
+  "street": "McKee Road",
+  "rel": "between",
+  "cross": [
+   "34th Street",
+   "McDonald Avenue"
+  ]
+ },
+ {
+  "n": 7,
+  "kind": "speed",
+  "district": 4,
+  "street": "Capitol Avenue",
+  "rel": "south_of",
+  "cross": [
+   "Cropley Avenue"
+  ]
+ },
+ {
+  "n": 8,
+  "kind": "speed",
+  "district": 4,
+  "street": "First Street",
+  "rel": "north_of",
+  "cross": [
+   "Montague Expressway"
+  ]
+ },
+ {
+  "n": 9,
+  "kind": "speed",
+  "district": 5,
+  "street": "Alum Rock Avenue",
+  "rel": "between",
+  "cross": [
+   "King Road",
+   "McCreery Avenue"
+  ]
+ },
+ {
+  "n": 10,
+  "kind": "speed",
+  "district": 5,
+  "street": "Capitol Avenue",
+  "rel": "between",
+  "cross": [
+   "McKee Road",
+   "Alum Rock Avenue"
+  ]
+ },
+ {
+  "n": 11,
+  "kind": "speed",
+  "district": 5,
+  "street": "Jackson Avenue",
+  "rel": "near",
+  "cross": [
+   "Kammerer Avenue"
+  ]
+ },
+ {
+  "n": 12,
+  "kind": "speed",
+  "district": 5,
+  "street": "McKee Road",
+  "rel": "near",
+  "cross": [
+   "Prairie View Court"
+  ]
+ },
+ {
+  "n": 13,
+  "kind": "speed",
+  "district": 5,
+  "street": "Story Road",
+  "rel": "between",
+  "cross": [
+   "Bal Harbor Way",
+   "Hopkins Drive"
+  ]
+ },
+ {
+  "n": 14,
+  "kind": "speed",
+  "district": 5,
+  "street": "White Road",
+  "rel": "between",
+  "cross": [
+   "Candler Avenue",
+   "Sienna Drive"
+  ]
+ },
+ {
+  "n": 15,
+  "kind": "speed",
+  "district": 6,
+  "street": "Curtner Avenue",
+  "rel": "between",
+  "cross": [
+   "Lincoln Avenue",
+   "Celestine Avenue"
+  ]
+ },
+ {
+  "n": 16,
+  "kind": "speed",
+  "district": 7,
+  "street": "Curtner Avenue",
+  "rel": "between",
+  "cross": [
+   "Unified Way",
+   "Monterey Road"
+  ]
+ },
+ {
+  "n": 17,
+  "kind": "speed",
+  "district": 7,
+  "street": "Tully Road",
+  "rel": "between",
+  "cross": [
+   "Senter Road",
+   "Galveston Avenue"
+  ]
+ },
+ {
+  "n": 18,
+  "kind": "speed",
+  "district": 7,
+  "street": "McLaughlin Avenue",
+  "rel": "south_of",
+  "cross": [
+   "Malott Drive"
+  ]
+ },
+ {
+  "n": 19,
+  "kind": "speed",
+  "district": 7,
+  "street": "Monterey Road",
+  "rel": "south_of",
+  "cross": [
+   "Stauffer Boulevard"
+  ]
+ },
+ {
+  "n": 20,
+  "kind": "speed",
+  "district": 7,
+  "street": "Monterey Road",
+  "rel": "between",
+  "cross": [
+   "Fehren Drive",
+   "Southside Drive"
+  ]
+ },
+ {
+  "n": 21,
+  "kind": "speed",
+  "district": 7,
+  "street": "Story Road",
+  "rel": "east_of",
+  "cross": [
+   "Senter Road"
+  ]
+ },
+ {
+  "n": 22,
+  "kind": "speed",
+  "district": 8,
+  "street": "Tully Road",
+  "rel": "between",
+  "cross": [
+   "Quimby Road",
+   "Eastridge Lane"
+  ]
+ },
+ {
+  "n": 23,
+  "kind": "speed",
+  "district": 8,
+  "street": "Tully Road",
+  "rel": "near",
+  "cross": [
+   "Coconut Drive"
+  ]
+ },
+ {
+  "n": 24,
+  "kind": "speed",
+  "district": 8,
+  "street": "Quimby Road",
+  "rel": "between",
+  "cross": [
+   "Sand Point Drive",
+   "Gavilan Drive"
+  ]
+ },
+ {
+  "n": 25,
+  "kind": "speed",
+  "district": 8,
+  "street": "White Road",
+  "rel": "between",
+  "cross": [
+   "Cunningham Avenue",
+   "Rose Creek Drive"
+  ]
+ },
+ {
+  "n": 26,
+  "kind": "speed",
+  "district": 8,
+  "street": "White Road",
+  "rel": "south_of",
+  "cross": [
+   "Westbranch Drive"
+  ]
+ },
+ {
+  "n": 27,
+  "kind": "speed",
+  "district": 9,
+  "street": "Branham Lane",
+  "rel": "west_of",
+  "cross": [
+   "Sutcliff Avenue"
+  ]
+ },
+ {
+  "n": 28,
+  "kind": "speed",
+  "district": 9,
+  "street": "Camden Avenue",
+  "rel": "between",
+  "cross": [
+   "Lancaster Drive",
+   "Lencar Way"
+  ]
+ },
+ {
+  "n": 29,
+  "kind": "speed",
+  "district": 9,
+  "street": "Hillsdale Avenue",
+  "rel": "between",
+  "cross": [
+   "Meridian Avenue",
+   "Jarvis Avenue"
+  ]
+ },
+ {
+  "n": 30,
+  "kind": "speed",
+  "district": 10,
+  "street": "Blossom Hill Road",
+  "rel": "east_of",
+  "cross": [
+   "Shadowcrest Way"
+  ]
+ },
+ {
+  "n": 31,
+  "kind": "speed",
+  "district": 10,
+  "street": "Camden Avenue",
+  "rel": "near",
+  "cross": [
+   "Creek Bank Court"
+  ]
+ },
+ {
+  "n": 32,
+  "kind": "speed",
+  "district": 10,
+  "street": "Santa Teresa Boulevard",
+  "rel": "near",
+  "cross": [
+   "Ashburton Drive"
+  ]
+ },
+ {
+  "n": 33,
+  "kind": "speed",
+  "district": 10,
+  "street": "Santa Teresa Boulevard",
+  "rel": "north_of",
+  "cross": [
+   "Cheltenham Way"
+  ]
+ },
+ {
+  "n": 1,
+  "kind": "redlight",
+  "district": 2,
+  "street": "Monterey Road",
+  "rel": "at",
+  "cross": [
+   "Branham Lane"
+  ],
+  "note": "hướng nam / southbound"
+ },
+ {
+  "n": 2,
+  "kind": "redlight",
+  "district": 3,
+  "street": "Keyes Street",
+  "rel": "at",
+  "cross": [
+   "South Third Street"
+  ],
+  "note": "hướng tây / westbound"
+ },
+ {
+  "n": 3,
+  "kind": "redlight",
+  "district": 6,
+  "street": "Leigh Avenue",
+  "rel": "at",
+  "cross": [
+   "Parkmoor Avenue"
+  ],
+  "note": "hướng nam / southbound"
+ },
+ {
+  "n": 4,
+  "kind": "redlight",
+  "district": 9,
+  "street": "South Bascom Avenue",
+  "rel": "at",
+  "cross": [
+   "Camden Avenue"
+  ],
+  "note": "hướng bắc / northbound"
+ }
+]

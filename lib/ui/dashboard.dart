@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
+import '../fines.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../tracker.dart';
@@ -65,7 +66,12 @@ class DashboardPanel extends StatelessWidget {
           final infoBlock = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CameraCard(cam: t.nextCamera, units: t.units),
+              _CameraCard(
+                cam: t.nextCamera,
+                units: t.units,
+                overMph: t.overMph,
+                speedMph: t.speedMph,
+              ),
               const SizedBox(height: 12),
               _TripCard(tracker: t),
             ],
@@ -247,10 +253,27 @@ class _StatusChip extends StatelessWidget {
 }
 
 class _CameraCard extends StatelessWidget {
-  const _CameraCard({required this.cam, required this.units});
+  const _CameraCard({
+    required this.cam,
+    required this.units,
+    required this.overMph,
+    required this.speedMph,
+  });
 
   final NearbyCamera? cam;
   final Units units;
+  final double? overMph;
+  final double speedMph;
+
+  // Camera San José (AB 645): hiện mức phạt dự kiến theo tốc độ đang chạy
+  String _fineLine() {
+    final o = overMph;
+    final fine = o == null ? null : Ab645.fineUsd(o, speedMph);
+    if (o != null && fine != null) {
+      return '+${o.round()} mph so với giới hạn → có thể bị phạt \$$fine';
+    }
+    return 'Camera ghi nhận từ +11 mph: phạt \$50–\$500';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -318,6 +341,17 @@ class _CameraCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.black87, fontSize: 13),
+                  ),
+                if (c.camera.isSanJose && !red)
+                  Text(
+                    _fineLine(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
               ],
             ),

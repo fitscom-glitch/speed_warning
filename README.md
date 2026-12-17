@@ -41,6 +41,9 @@ App tự tiết kiệm hạn mức: chỉ hỏi lại khi đã đi đủ xa, nh�
 - Camera San José: khi bạn ở khu vực San José, app tự tải lớp dữ liệu công khai
   `DOT.SpeedSafetyCameras` của Sở Giao thông thành phố (geo.sanjoseca.gov, ArcGIS REST), nhớ 6 giờ,
   ưu tiên hơn điểm OSM trùng. Trạng thái tải hiện trong Cài đặt → Camera tốc độ.
+- Danh sách vị trí San José (33 camera tốc độ + 4 camera đèn đỏ) nằm trong `assets/cameras_sanjose_list.json`
+  (theo tên đường / giao lộ). Nếu dữ liệu chính thức của thành phố không tải được, app tự đổi tên đường ra toạ độ
+  bằng điểm giao nhau trong OpenStreetMap, lưu vào máy và dùng làm dự phòng.
 - Overpass: nhiều máy chủ dự phòng, máy chủ lỗi tự "nghỉ" rồi thử lại, truy vấn trùng được gộp.
 - Dữ liệu OSM theo giấy phép ODbL: cần ghi nguồn "© OpenStreetMap contributors".
 - Chỉ mang tính tham khảo, luôn tuân thủ biển báo thực tế.

@@ -74,6 +74,16 @@ class Tracker extends ChangeNotifier {
 
   bool get isOver => speedState == SpeedState.over;
 
+  double get speedMph => speedMps * 2.236936;
+
+  /// Số mph đang vượt giới hạn (âm nếu chạy dưới giới hạn); null nếu chưa có giới hạn.
+  double? get overMph {
+    final l = limit;
+    if (l == null) return null;
+    final limitMph = l.mph ? l.value.toDouble() : l.value * 0.621371;
+    return speedMph - limitMph;
+  }
+
   Duration get tripElapsed =>
       _tripBase +
       (_tripResumeAt != null ? DateTime.now().difference(_tripResumeAt!) : Duration.zero);
@@ -232,6 +242,8 @@ class Tracker extends ChangeNotifier {
       limit: limitValue,
       mph: mph,
       camera: nextCamera,
+      overMph: overMph,
+      speedMph: speedMph,
     );
     notifyListeners();
   }

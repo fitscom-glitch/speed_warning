@@ -137,6 +137,15 @@ class _SettingsBody extends StatelessWidget {
               'của thành phố San José (tự cập nhật khi bạn ở khu vực này).',
               style: TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'San José (luật AB 645): camera chỉ ghi nhận khi vượt giới hạn từ 11 mph. '
+                'Phạt dân sự \$50 (11–15 mph), \$100 (16–25), \$200 (từ 26), \$500 (từ 100 mph tốc độ thực), '
+                'không trừ điểm bằng lái. Lần đầu 11–15 mph chỉ cảnh báo; 60 ngày đầu chỉ gửi thư cảnh báo.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 12),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(

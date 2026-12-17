@@ -16,6 +16,9 @@ class Camera {
     required this.kind,
     this.name,
   });
+
+  /// Camera chính thức của thành phố San José (id bắt đầu bằng sj_): áp dụng mức phạt AB 645.
+  bool get isSanJose => id.startsWith('sj_');
 }
 
 class NearbyCamera {

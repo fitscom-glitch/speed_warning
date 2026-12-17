@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'fines.dart';
 import 'models.dart';
 import 'settings.dart';
 import 'units.dart';
@@ -58,6 +59,8 @@ class AlertManager {
     required int? limit,
     required bool mph,
     required NearbyCamera? camera,
+    double? overMph,
+    double speedMph = 0,
   }) {
     final now = DateTime.now();
 
@@ -82,11 +85,19 @@ class AlertManager {
 
     // 2) Camera phía trước
     if (camera != null && _s.cameraAlert) {
-      _camera(camera, speed, limit, mph, now);
+      _camera(camera, speed, limit, mph, now, overMph, speedMph);
     }
   }
 
-  void _camera(NearbyCamera cam, double speed, int? limit, bool mph, DateTime now) {
+  void _camera(
+    NearbyCamera cam,
+    double speed,
+    int? limit,
+    bool mph,
+    DateTime now,
+    double? overMph,
+    double speedMph,
+  ) {
     final id = cam.camera.id;
     final at = _camAt[id];
     if (at != null && now.difference(at) > const Duration(minutes: 5)) {
@@ -120,12 +131,22 @@ class AlertManager {
         } else if (limit != null && speed > limit) {
           _camStage[id] = 2;
           final w = _unitWord(mph);
-          _cue(
-            _vi
+          // Camera San José (AB 645): nói rõ đang vượt bao nhiêu và mức phạt dự kiến
+          final fine = (cam.camera.isSanJose && overMph != null)
+              ? Ab645.fineUsd(overMph, speedMph)
+              : null;
+          final over = overMph?.round() ?? 0;
+          final String text;
+          if (fine != null) {
+            text = _vi
+                ? 'Sắp tới camera. Bạn đang vượt $over dặm một giờ, có thể bị phạt $fine đô la. Hãy giảm tốc độ.'
+                : 'Speed camera ahead. You are $over miles per hour over, the fine could be $fine dollars. Slow down.';
+          } else {
+            text = _vi
                 ? 'Sắp tới camera. Hãy giảm tốc độ. Giới hạn $limit $w.'
-                : 'Speed camera ahead. Slow down. Limit $limit $w.',
-            urgent: true,
-          );
+                : 'Speed camera ahead. Slow down. Limit $limit $w.';
+          }
+          _cue(text, urgent: true);
         } else if (cam.distanceM <= 60) {
           _camStage[id] = 2; // đã đi đúng tốc độ, không cần nhắc
         }

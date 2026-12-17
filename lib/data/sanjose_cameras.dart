@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../geo.dart';
 import '../models.dart';
+import 'sanjose_list.dart';
 
 /// Camera tốc độ / đèn đỏ chính thức của thành phố San José: lớp ArcGIS công khai
 /// "DOT.SpeedSafetyCameras" (geo.sanjoseca.gov) do Sở Giao thông thành phố cập nhật.
@@ -17,8 +18,15 @@ class SanJoseCameras {
   DateTime? _loadedAt;
   bool _busy = false;
 
+  /// Danh sách vị trí theo tên đường (dự phòng khi dữ liệu chính thức không tải được).
+  final SanJoseList list = SanJoseList();
+
+  String _status = 'Chưa tải (chỉ tải khi ở khu vực San José)';
+
   /// Trạng thái hiển thị trong Cài đặt.
-  String status = 'Chưa tải (chỉ tải khi ở khu vực San José)';
+  String get status => list.total == 0
+      ? _status
+      : '$_status • danh sách dự phòng: ${list.resolvedCount}/${list.total} vị trí đã định vị';
 
   static bool covers(double lat, double lon) =>
       lat >= 37.05 && lat <= 37.55 && lon >= -122.15 && lon <= -121.50;
@@ -29,7 +37,17 @@ class SanJoseCameras {
     if (at == null || DateTime.now().difference(at) > _ttl) {
       await _load();
     }
-    return _all.where((c) => distanceM(lat, lon, c.lat, c.lon) <= radiusM).toList();
+    final official = _all.where((c) => distanceM(lat, lon, c.lat, c.lon) <= radiusM).toList();
+    if (_all.length >= 20) return official; // dữ liệu chính thức đã đầy đủ
+
+    // Dữ liệu chính thức thiếu hoặc không tải được: bổ sung từ danh sách theo tên đường
+    final fallback = await list.nearby(lat, lon, radiusM);
+    return [
+      ...official,
+      ...fallback.where(
+        (c) => !official.any((o) => distanceM(o.lat, o.lon, c.lat, c.lon) < 150),
+      ),
+    ];
   }
 
   Future<void> _load() async {
@@ -58,9 +76,9 @@ class SanJoseCameras {
       final n = DateTime.now();
       final hh = n.hour.toString().padLeft(2, '0');
       final mm = n.minute.toString().padLeft(2, '0');
-      status = 'San José: ${cams.length} camera (tải lúc $hh:$mm)';
+      _status = 'San José: ${cams.length} camera chính thức (tải lúc $hh:$mm)';
     } catch (e) {
-      status = 'San José: lỗi tải (${_snip(e.toString().replaceFirst('Exception: ', ''))})';
+      _status = 'San José: lỗi tải dữ liệu chính thức (${_snip(e.toString().replaceFirst('Exception: ', ''))})';
       // thử lại sau 10 phút; trong lúc đó vẫn dùng dữ liệu cũ nếu có
       _loadedAt = DateTime.now().subtract(_ttl).add(const Duration(minutes: 10));
     } finally {
