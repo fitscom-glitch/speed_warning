@@ -47,6 +47,19 @@ dòng để xem trên bản đồ. Trên bản đồ, camera là các chấm cam
 - **Thêm camera tại vị trí hiện tại** (biểu tượng dấu +) cho camera chưa có trong danh sách.
 - Gần camera: thẻ camera hiện tên đường / ghi chú và app đọc "Phía trước … có camera …, tại <đường>".
 
+## Giới hạn tốc độ: hỏi trước, lưu lâu dài
+- Khi chạy, app hỏi trước giới hạn ở **100, 200, 300, 400, 500 m phía trước** theo hướng xe (chỉ TomTom) và **lưu vào máy**
+  (tối đa 3.000 điểm, nhớ 30 ngày). Xe tới nơi thì giới hạn mới hiện ngay, không chờ mạng.
+- Chạy lại đoạn đường cũ (tuyến đi làm...) gần như không tốn thêm lượt TomTom.
+- **Rẽ sang hướng khác** (>20°): lập lại kế hoạch hỏi trước từ chỗ vừa rẽ, hỏi điểm gần trước; nếu chưa có dữ liệu cho
+  đường mới thì hỏi mạng ngay tại vị trí hiện tại.
+- Số điểm đã lưu hiện trong Cài đặt, mục "Nguồn giới hạn tốc độ".
+
+## Thông báo camera mới
+Mỗi lần tải dữ liệu chính thức của San José (tối đa 6 giờ một lần, hoặc bấm "Cập nhật danh sách"), app so với các camera
+đã từng thấy. Có camera mới thì hiện thanh thông báo (có nút "Xem"), đọc bằng giọng nói, và gắn nhãn **MỚI** trong
+Danh sách camera trong 14 ngày. Lần tải đầu tiên chỉ ghi nhớ, không báo.
+
 ## Tính năng
 - Tự định vị theo GPS thật ở mọi nơi; tự chọn mph (Mỹ) / km/h.
 - Bản đồ bám theo xe, xoay theo hướng chạy, đánh dấu camera, vẽ đường đã đi.

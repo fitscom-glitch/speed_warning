@@ -51,16 +51,47 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final Tracker tracker = Tracker(widget.settings);
+  int _seenNotice = 0;
 
   @override
   void initState() {
     super.initState();
     WakelockPlus.enable();
+    tracker.addListener(_onTracker);
     tracker.start();
+  }
+
+  // Có camera mới trong dữ liệu chính thức của thành phố: hiện thanh thông báo
+  void _onTracker() {
+    if (_seenNotice == tracker.noticeSeq) return;
+    _seenNotice = tracker.noticeSeq;
+    final n = tracker.newCameras.length;
+    if (n == 0) return;
+    final first = tracker.newCameras.first;
+    final where = (first.place ?? first.name?.replaceFirst('San José • ', '') ?? '').trim();
+    final text = (n == 1 && where.isNotEmpty && where != 'San José')
+        ? 'Có 1 camera mới ở San José: $where'
+        : 'Có $n camera mới ở San José';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 12),
+          action: SnackBarAction(
+            label: 'Xem',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => CameraListScreen(tracker: tracker)),
+            ),
+          ),
+        ));
+    });
   }
 
   @override
   void dispose() {
+    tracker.removeListener(_onTracker);
     tracker.dispose();
     WakelockPlus.disable();
     super.dispose();

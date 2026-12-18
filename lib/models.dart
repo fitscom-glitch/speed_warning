@@ -38,8 +38,11 @@ class CameraEntry {
     this.subtitle,
     required this.source,
     this.userId,
+    this.isNew = false,
   });
 
+  /// Camera mới được phát hiện trong dữ liệu chính thức (14 ngày gần đây).
+  final bool isNew;
   final Camera? camera;
   final CameraKind kind;
   final String title;

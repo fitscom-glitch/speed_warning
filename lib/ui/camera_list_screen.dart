@@ -306,6 +306,7 @@ class _CameraListScreenState extends State<CameraListScreen> {
     final color = red ? const Color(0xFFFF7043) : AppColors.warn;
     final located = e.camera != null;
     final sub = [
+      if (e.isNew) 'MỚI',
       if (e.subtitle != null && e.subtitle!.isNotEmpty) e.subtitle!,
       e.source,
       if (!located) 'chưa định vị được',
@@ -316,7 +317,12 @@ class _CameraListScreenState extends State<CameraListScreen> {
         backgroundColor: located ? color : AppColors.border,
         child: Icon(red ? Icons.traffic : Icons.camera_alt, size: 20, color: Colors.black),
       ),
-      title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: Text(
+        e.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: e.isNew ? const TextStyle(fontWeight: FontWeight.w800) : null,
+      ),
       subtitle: Text(
         sub,
         maxLines: 2,

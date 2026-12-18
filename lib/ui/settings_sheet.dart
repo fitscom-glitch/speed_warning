@@ -121,7 +121,9 @@ class _SettingsBody extends StatelessWidget {
                   ? 'Bản build này chưa có TOMTOM_API_KEY nên đang dùng OpenStreetMap.'
                   : 'Ưu tiên TomTom, dự phòng OpenStreetMap. Hôm nay đã dùng '
                       '${tracker.limitRepo.tomtom.usedToday} yêu cầu TomTom '
-                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400).',
+                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400). '
+                      'Đã lưu ${tracker.limitRepo.store.count} điểm giới hạn trong máy, '
+                      'chạy lại đoạn đường cũ sẽ không tốn thêm yêu cầu.',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
             if (kTomTomKey.isNotEmpty && tracker.limitRepo.tomtomError != null)

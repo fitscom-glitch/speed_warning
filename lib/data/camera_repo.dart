@@ -204,6 +204,7 @@ class CameraRepository {
         title: _titleOf(c),
         subtitle: c.note,
         source: 'Chính thức',
+        isNew: sanJose.isNew(c.id),
       ));
     }
     // Dữ liệu chính thức thiếu / chưa tải: hiện cả danh sách theo tên đường (kể cả dòng chưa định vị được)

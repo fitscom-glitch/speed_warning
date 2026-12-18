@@ -6,6 +6,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../models.dart';
 
+/// Kết quả một lần hỏi TomTom: giới hạn (null = đoạn đường không có dữ liệu) và vị trí điểm trên đường mà TomTom khớp được.
+class TomTomHit {
+  const TomTomHit(this.limit, this.lat, this.lon);
+  final SpeedLimit? limit;
+  final double? lat;
+  final double? lon;
+}
+
 /// Giới hạn tốc độ từ TomTom Reverse Geocoding API (`returnSpeedLimit=true`).
 /// Phản hồi: addresses[0].address.speedLimit = "55.00MPH" hoặc "50.00KPH".
 /// Gói miễn phí: 2.500 yêu cầu/ngày, nên app tự đếm và dừng ở [dailyCap] để chừa biên an toàn.
@@ -55,8 +63,8 @@ class TomTomSpeedLimit {
     }
   }
 
-  /// Trả về null nếu TomTom không có giới hạn cho đoạn đường này; ném lỗi nếu gọi thất bại.
-  Future<SpeedLimit?> fetch(double lat, double lon, {double? heading}) async {
+  /// limit = null nếu TomTom không có giới hạn cho đoạn đường này; ném lỗi nếu gọi thất bại.
+  Future<TomTomHit> fetch(double lat, double lon, {double? heading}) async {
     _count();
     final params = <String, String>{
       'key': kTomTomKey,
@@ -83,9 +91,16 @@ class TomTomSpeedLimit {
     final json = jsonDecode(text) as Map;
 
     final addrs = json['addresses'] as List?;
-    if (addrs == null || addrs.isEmpty) return null;
-    final address = (addrs.first as Map)['address'] as Map?;
-    return _parse(address?['speedLimit']?.toString());
+    if (addrs == null || addrs.isEmpty) return const TomTomHit(null, null, null);
+    final first = addrs.first as Map;
+    final address = first['address'] as Map?;
+    double? snapLat, snapLon;
+    final pos = first['position']?.toString().split(',');
+    if (pos != null && pos.length == 2) {
+      snapLat = double.tryParse(pos[0].trim());
+      snapLon = double.tryParse(pos[1].trim());
+    }
+    return TomTomHit(_parse(address?['speedLimit']?.toString()), snapLat, snapLon);
   }
 
   /// "55.00MPH" -> 55 mph ; "50.00KPH" -> 50 km/h

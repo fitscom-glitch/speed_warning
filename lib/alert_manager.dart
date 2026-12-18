@@ -193,6 +193,14 @@ class AlertManager {
     _cue(_vi ? 'Đã có lại tín hiệu GPS.' : 'GPS signal restored.', soft: true);
   }
 
+  /// Thành phố vừa thêm camera mới trong dữ liệu chính thức.
+  void announceNewCameras(int n) {
+    _cue(
+      _vi ? 'Có $n camera mới ở San José.' : '$n new camera${n == 1 ? '' : 's'} in San José.',
+      soft: true,
+    );
+  }
+
   /// Nghe thử trong phần cài đặt.
   Future<void> test() => _cue(
         _vi

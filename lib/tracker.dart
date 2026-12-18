@@ -51,6 +51,10 @@ class Tracker extends ChangeNotifier {
   int camVersion = 0;
   bool updatingCameras = false;
 
+  // thông báo camera mới (màn hình chính hiện thanh thông báo khi noticeSeq tăng)
+  List<Camera> newCameras = const [];
+  int noticeSeq = 0;
+
   // camera được chọn từ danh sách để xem trên bản đồ
   Camera? focused;
   int focusSeq = 0;
@@ -118,6 +122,16 @@ class Tracker extends ChangeNotifier {
   DateTime _limitAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _limitBusy = false;
   double? _limitHeading;
+  DateTime _storedHitAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // hỏi trước giới hạn ở 100–500 m phía trước theo hướng chạy
+  bool _planActive = false;
+  double _planLat = 0;
+  double _planLon = 0;
+  double _planHeading = 0;
+  bool _prefetchBusy = false;
+  DateTime _prefetchAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _prefetchPause = DateTime.fromMillisecondsSinceEpoch(0);
   String? _candKey;
   int _candHits = 0;
 
@@ -132,6 +146,7 @@ class Tracker extends ChangeNotifier {
     settings.removeListener(_onSettings);
     _sub?.cancel();
     _watchdog?.cancel();
+    limitRepo.store.flush();
     alerts.dispose();
     super.dispose();
   }
@@ -158,6 +173,7 @@ class Tracker extends ChangeNotifier {
       _inited = true;
       await camRepo.loadLocal();
       camRepo.sanJose.list.onChanged = _onCamListChanged;
+      camRepo.sanJose.onNewCameras = _onNewCameras;
       _rebuildMapCameras();
       await limitRepo.init();
       await alerts.init();
@@ -251,7 +267,9 @@ class Tracker extends ChangeNotifier {
     if (!p.heading.isNaN && p.heading >= 0 && mps > 1.5) heading = p.heading;
     inUs = inUnitedStates(p.latitude, p.longitude);
 
+    _useStoredLimit(p, mps);
     _maybeRefreshLimit(p, mps);
+    _maybePrefetch(p, mps);
     _maybeRefreshCameras(p);
     _updateNextCamera(p, mps);
     _recordTrip(p, mps);
@@ -324,6 +342,10 @@ class Tracker extends ChangeNotifier {
     final now = DateTime.now();
     final since = now.difference(_limitAt);
     if (since < const Duration(milliseconds: 1500)) return;
+    // đang dùng giới hạn đã lưu cho đúng vị trí này: không cần hỏi mạng, chỉ kiểm tra lại mỗi 90 giây
+    if (now.difference(_storedHitAt) < const Duration(seconds: 3) && since < const Duration(seconds: 90)) {
+      return;
+    }
     final moved = _limitPos == null
         ? double.infinity
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
@@ -341,15 +363,70 @@ class Tracker extends ChangeNotifier {
     _refreshLimit(p, mps);
   }
 
+  /// Điểm cách (lat, lon) [meters] mét theo hướng [bearing] độ.
+  static List<double> _project(double lat, double lon, double bearing, double meters) {
+    final h = bearing * math.pi / 180.0;
+    final dLat = meters * math.cos(h) / 111320.0;
+    final dLon = meters * math.sin(h) / (111320.0 * math.cos(lat * math.pi / 180.0));
+    return [lat + dLat, lon + dLon];
+  }
+
   /// Điểm tra cứu: nhích về phía trước theo hướng chạy (~1,2 giây đường đi, tối đa 30 m)
   /// để bù độ trễ của mạng, giới hạn mới hiện ra sớm hơn.
   List<double> _lookupPoint(Position p, double mps) {
     if (mps < 4) return [p.latitude, p.longitude];
-    final d = math.min(mps * 1.2, 30.0);
-    final h = heading * math.pi / 180.0;
-    final dLat = d * math.cos(h) / 111320.0;
-    final dLon = d * math.sin(h) / (111320.0 * math.cos(p.latitude * math.pi / 180.0));
-    return [p.latitude + dLat, p.longitude + dLon];
+    return _project(p.latitude, p.longitude, heading, math.min(mps * 1.2, 30.0));
+  }
+
+  /// Giới hạn đã lưu trong máy (từ lần chạy trước hoặc từ hỏi trước phía trước xe): có là đổi ngay,
+  /// không chờ mạng, nên khi xe vừa tới biển báo mới là hiện luôn.
+  void _useStoredLimit(Position p, double mps) {
+    final hit = limitRepo.store.lookup(p.latitude, p.longitude, mps > 2 ? heading : null);
+    final l = hit?.limit;
+    if (l == null) return;
+    _storedHitAt = DateTime.now();
+    limitLookup = LimitLookup.ok;
+    limitError = null;
+    _applyLimit(l);
+  }
+
+  /// Hỏi trước giới hạn ở 100, 200, 300, 400, 500 m phía trước theo hướng chạy và lưu lại.
+  /// Mỗi lần chỉ hỏi một điểm chưa có trong kho; đi hết mỗi 100 m thì thêm một điểm mới (rẻ hơn hỏi liên tục).
+  /// Rẽ sang hướng khác (>20°) thì lập lại kế hoạch từ vị trí hiện tại, hỏi điểm gần trước.
+  void _maybePrefetch(Position p, double mps) {
+    if (!limitRepo.canPrefetch || _prefetchBusy || _limitBusy) return;
+    if (mps < 4 || limitLookup == LimitLookup.loading) return;
+    final now = DateTime.now();
+    if (now.isBefore(_prefetchPause) || now.difference(_prefetchAt) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    if (!_planActive || angleDiffDeg(heading, _planHeading) > 20) {
+      _planActive = true;
+      _planLat = p.latitude;
+      _planLon = p.longitude;
+      _planHeading = heading;
+    }
+    final along = distanceM(_planLat, _planLon, p.latitude, p.longitude);
+    if (along > 3000) {
+      _planActive = false; // lệch quá xa kế hoạch cũ (vd. GPS nhảy): lập lại ở lần sau
+      return;
+    }
+    final kFrom = (along / 100).floor() + 1;
+    final kTo = ((along + 500) / 100).floor();
+    for (var k = kFrom; k <= kTo; k++) {
+      final d = k * 100.0;
+      if (d - along < 40) continue; // sắp tới nơi, không cần hỏi trước nữa
+      final pt = _project(_planLat, _planLon, _planHeading, d);
+      if (limitRepo.store.lookup(pt[0], pt[1], _planHeading, radiusM: 25) != null) continue;
+      _prefetchBusy = true;
+      _prefetchAt = now;
+      limitRepo.prefetch(pt[0], pt[1], _planHeading).catchError((_) {
+        _prefetchPause = DateTime.now().add(const Duration(seconds: 10));
+      }).whenComplete(() {
+        _prefetchBusy = false;
+      });
+      return;
+    }
   }
 
   Future<void> _refreshLimit(Position p, double mps) async {
@@ -438,6 +515,14 @@ class Tracker extends ChangeNotifier {
 
   void _rebuildMapCameras() {
     mapCameras = camRepo.mergeForMap(cameras);
+  }
+
+  // Dữ liệu chính thức có camera mới: báo trên màn hình + đọc bằng giọng nói
+  void _onNewCameras(List<Camera> fresh) {
+    newCameras = [for (final c in fresh) camRepo.sanJose.enrich(c)];
+    noticeSeq++;
+    alerts.announceNewCameras(fresh.length);
+    _onCamListChanged();
   }
 
   // Có thêm toạ độ mới (định vị nền xong một dòng) hoặc danh sách đổi

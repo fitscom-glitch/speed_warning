@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../geo.dart';
 import '../models.dart';
@@ -17,6 +18,65 @@ class SanJoseCameras {
   List<Camera> _all = const [];
   DateTime? _loadedAt;
   bool _busy = false;
+
+  // --- phát hiện camera mới: so với tập camera đã từng thấy (lưu trong máy)
+  static const _knownKey = 'sj_known_v1';
+  static const _newKey = 'sj_new_v1';
+  static const _newFor = Duration(days: 14);
+  final Map<String, int> _newAt = {}; // id camera -> lúc phát hiện (ms)
+  bool _stateLoaded = false;
+
+  /// Gọi khi lần tải dữ liệu chính thức có camera chưa từng thấy.
+  void Function(List<Camera> fresh)? onNewCameras;
+
+  /// Camera được phát hiện là mới trong 14 ngày qua.
+  bool isNew(String id) {
+    final t = _newAt[id];
+    return t != null && DateTime.now().millisecondsSinceEpoch - t < _newFor.inMilliseconds;
+  }
+
+  Future<void> _detectNew(List<Camera> cams) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (!_stateLoaded) {
+        _stateLoaded = true;
+        final ns = p.getString(_newKey);
+        if (ns != null) {
+          (jsonDecode(ns) as Map).forEach((k, v) => _newAt[k.toString()] = (v as num).toInt());
+        }
+      }
+      final raw = p.getString(_knownKey);
+      final known = <List<double>>[]; // [lat, lon, loại(0 tốc độ / 1 đèn đỏ)]
+      if (raw != null) {
+        for (final e in jsonDecode(raw) as List) {
+          final l = e as List;
+          known.add([(l[0] as num).toDouble(), (l[1] as num).toDouble(), (l[2] as num).toDouble()]);
+        }
+      }
+      double kindOf(Camera c) => c.kind == CameraKind.redLight ? 1 : 0;
+      final fresh = [
+        for (final c in cams)
+          if (!known.any((q) => q[2] == kindOf(c) && distanceM(q[0], q[1], c.lat, c.lon) < 30)) c,
+      ];
+      // Tập "đã từng thấy" chỉ tăng thêm (không xoá), nên lần tải thiếu dữ liệu tạm thời không gây báo nhầm về sau.
+      for (final c in fresh) {
+        known.add([c.lat, c.lon, kindOf(c)]);
+      }
+      await p.setString(_knownKey, jsonEncode(known));
+
+      // Lần đầu có dữ liệu (chưa có gì để so) hoặc gần như toàn bộ đều "mới" (dữ liệu bị đổi cấu trúc): không báo.
+      final reliable = raw != null && fresh.length <= (cams.length ~/ 2).clamp(5, 1000);
+      if (reliable && fresh.isNotEmpty) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (final c in fresh) {
+          _newAt[c.id] = now;
+        }
+        _newAt.removeWhere((_, t) => now - t > _newFor.inMilliseconds);
+        await p.setString(_newKey, jsonEncode(_newAt));
+        onNewCameras?.call(fresh);
+      }
+    } catch (_) {}
+  }
 
   /// Danh sách vị trí theo tên đường (dự phòng khi dữ liệu chính thức không tải được).
   final SanJoseList list = SanJoseList();
@@ -118,6 +178,7 @@ class SanJoseCameras {
       final cams = _parse(json);
       _all = cams;
       _loadedAt = DateTime.now();
+      await _detectNew(cams);
       final n = DateTime.now();
       final hh = n.hour.toString().padLeft(2, '0');
       final mm = n.minute.toString().padLeft(2, '0');
