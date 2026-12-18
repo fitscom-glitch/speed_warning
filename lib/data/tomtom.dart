@@ -66,7 +66,7 @@ class TomTomSpeedLimit {
     if (heading != null) params['heading'] = heading.round().toString();
     final uri = Uri.https('api.tomtom.com', '/search/2/reverseGeocode/$lat,$lon.json', params);
 
-    final res = await _client.get(uri).timeout(const Duration(seconds: 8));
+    final res = await _client.get(uri).timeout(const Duration(seconds: 4));
 
     if (res.statusCode == 429) {
       _blockedUntil = DateTime.now().add(const Duration(minutes: 30));

@@ -19,6 +19,7 @@ class AlertManager {
   DateTime? _overSince;
   DateTime? _lastSpeedAlert;
   DateTime? _lastCamAnnounce;
+  DateTime? _lastLimitAlert;
   final Map<String, int> _camStage = {};
   final Map<String, DateTime> _camAt = {};
 
@@ -53,6 +54,15 @@ class AlertManager {
   String _unitWord(bool mph) => _vi
       ? (mph ? 'dặm một giờ' : 'ki lô mét một giờ')
       : (mph ? 'miles per hour' : 'kilometers per hour');
+
+  /// Tên vị trí camera để đọc: "Saratoga Avenue & Los Felice Drive" -> "Saratoga Avenue và Los Felice Drive".
+  String? _place(Camera c) {
+    final raw = c.place ?? c.name?.replaceFirst('San José • ', '');
+    if (raw == null) return null;
+    final t = raw.trim();
+    if (t.isEmpty || t == 'San José') return null;
+    return t.replaceAll('&', _vi ? 'và' : 'and');
+  }
 
   void onUpdate({
     required double speed,
@@ -118,14 +128,20 @@ class AlertManager {
       _lastCamAnnounce = now;
       final d = Units(mph).spokenDistance(cam.distanceM, _vi);
       final what = _vi ? (red ? 'đèn đỏ' : 'đo tốc độ') : (red ? 'red light' : 'speed');
-      _cue(_vi ? 'Phía trước $d có camera $what.' : 'Caution, $what camera ahead, $d.');
+      final place = _place(cam.camera);
+      _cue(_vi
+          ? 'Phía trước $d có camera $what${place == null ? '' : ', tại $place'}.'
+          : 'Caution, $what camera ahead, $d${place == null ? '' : ', at $place'}.');
     } else if (stage == 1) {
       // Báo gần: chỉ nhắc khi cần (đèn đỏ luôn nhắc; camera tốc độ nhắc nếu đang quá giới hạn)
       if (cam.distanceM <= 180) {
         if (red) {
           _camStage[id] = 2;
+          final place = _place(cam.camera);
           _cue(
-            _vi ? 'Sắp tới camera đèn đỏ. Hãy chú ý đèn tín hiệu.' : 'Red light camera ahead. Watch the signal.',
+            _vi
+                ? 'Sắp tới camera đèn đỏ${place == null ? '' : ' tại $place'}. Hãy chú ý đèn tín hiệu.'
+                : 'Red light camera ahead${place == null ? '' : ' at $place'}. Watch the signal.',
             urgent: true,
           );
         } else if (limit != null && speed > limit) {
@@ -154,9 +170,12 @@ class AlertManager {
     }
   }
 
-  /// Giới hạn tốc độ vừa đổi (đã xác nhận qua 2 lần đọc liên tiếp).
+  /// Giới hạn tốc độ vừa đổi (đã xác nhận). Cách nhau ít nhất 6 giây để không đọc dồn khi dữ liệu nhấp nháy.
   void onLimitChanged(int limit, bool mph) {
     if (!_s.limitChangeAlert) return;
+    final now = DateTime.now();
+    if (_lastLimitAlert != null && now.difference(_lastLimitAlert!) < const Duration(seconds: 6)) return;
+    _lastLimitAlert = now;
     final w = _unitWord(mph);
     _cue(
       _vi ? 'Giới hạn tốc độ mới: $limit $w.' : 'New speed limit: $limit $w.',

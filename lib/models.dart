@@ -9,16 +9,47 @@ class Camera {
   final CameraKind kind;
   final String? name;
 
+  /// Vị trí để hiển thị / đọc, vd. "Saratoga Avenue & Los Felice Drive".
+  final String? place;
+
+  /// Ghi chú vị trí, vd. "South of Country Lane".
+  final String? note;
+
   const Camera({
     required this.id,
     required this.lat,
     required this.lon,
     required this.kind,
     this.name,
+    this.place,
+    this.note,
   });
 
   /// Camera chính thức của thành phố San José (id bắt đầu bằng sj_): áp dụng mức phạt AB 645.
   bool get isSanJose => id.startsWith('sj_');
+}
+
+/// Một dòng trong màn hình "Danh sách camera" (camera = null: chưa định vị được toạ độ).
+class CameraEntry {
+  const CameraEntry({
+    this.camera,
+    required this.kind,
+    required this.title,
+    this.subtitle,
+    required this.source,
+    this.userId,
+  });
+
+  final Camera? camera;
+  final CameraKind kind;
+  final String title;
+  final String? subtitle;
+
+  /// Nguồn: Chính thức / Danh sách / Của bạn / Trong app / OpenStreetMap.
+  final String source;
+
+  /// Có giá trị nếu là camera do người dùng tự thêm (xoá được).
+  final String? userId;
 }
 
 class NearbyCamera {

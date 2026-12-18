@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../geo.dart';
 import '../models.dart';
 import '../tracker.dart';
 import 'theme.dart';
@@ -50,6 +51,7 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
   int _seenPos = -1;
   int _seenCam = -1;
   int _seenTrip = -1;
+  int _seenFocus = 0;
   List<Marker> _camMarkers = const [];
   List<Polyline> _lines = const [];
 
@@ -67,6 +69,7 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
       ..addListener(_tick);
     _seenCam = t.camVersion;
     _seenTrip = t.tripVersion;
+    _seenFocus = t.focusSeq;
     _camMarkers = _buildMarkers();
     _lines = _buildLines();
     t.addListener(_onTick);
@@ -93,6 +96,11 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
       _lines = _buildLines();
       rebuild = true;
     }
+    if (_seenFocus != t.focusSeq) {
+      _seenFocus = t.focusSeq;
+      final f = t.focused;
+      if (f != null) _focusOn(f);
+    }
     if (_seenPos != t.posSeq) {
       _seenPos = t.posSeq;
       _followCamera();
@@ -101,26 +109,105 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
   }
 
   List<Marker> _buildMarkers() => [
-        for (final c in t.cameras)
+        for (final c in t.mapCameras)
           Marker(
             point: LatLng(c.lat, c.lon),
-            width: 34,
-            height: 34,
+            width: 44,
+            height: 44,
             rotate: true,
-            child: Container(
-              decoration: BoxDecoration(
-                color: c.kind == CameraKind.redLight ? const Color(0xFFFF7043) : AppColors.warn,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: Icon(
-                c.kind == CameraKind.redLight ? Icons.traffic : Icons.camera_alt,
-                size: 18,
-                color: Colors.black,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showCamera(c),
+              child: Center(
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: c.kind == CameraKind.redLight ? const Color(0xFFFF7043) : AppColors.warn,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  child: Icon(
+                    c.kind == CameraKind.redLight ? Icons.traffic : Icons.camera_alt,
+                    size: 18,
+                    color: Colors.black,
+                  ),
+                ),
               ),
             ),
           ),
       ];
+
+  // Đưa camera được chọn từ danh sách vào giữa bản đồ, 20 giây sau tự bám lại xe
+  void _focusOn(Camera c) {
+    if (!_ready) return;
+    _refollow?.cancel();
+    _anim.stop();
+    setState(() => _follow = false);
+    _lat = c.lat;
+    _lon = c.lon;
+    _zoom = 17.5;
+    _rot = 0;
+    _mc.moveAndRotate(LatLng(_lat, _lon), _zoom, _rot);
+    _refollow = Timer(const Duration(seconds: 20), () {
+      if (mounted) _recenter();
+    });
+    _showCamera(c);
+  }
+
+  void _showCamera(Camera c) {
+    final red = c.kind == CameraKind.redLight;
+    final p = t.pos;
+    final dist = p == null ? null : distanceM(p.latitude, p.longitude, c.lat, c.lon);
+    final place = (c.place ?? c.name?.replaceFirst('San José • ', '') ?? '').trim();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    red ? Icons.traffic : Icons.camera_alt,
+                    color: red ? const Color(0xFFFF7043) : AppColors.warn,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    red ? 'Camera đèn đỏ' : 'Camera đo tốc độ',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  const Spacer(),
+                  if (dist != null)
+                    Text(
+                      t.units.distance(dist),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    ),
+                ],
+              ),
+              if (place.isNotEmpty && place != 'San José')
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(place, style: const TextStyle(fontSize: 16)),
+                ),
+              if (c.note != null && c.note!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    c.note!,
+                    style: const TextStyle(fontSize: 14, color: AppColors.textDim),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   List<Polyline> _buildLines() {
     if (t.tripPoints.length < 2) return const [];
@@ -236,7 +323,13 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
               ),
               onMapReady: () {
                 _ready = true;
-                _followCamera();
+                final f = t.focused;
+                if (f != null && DateTime.now().difference(t.focusAt) < const Duration(seconds: 5)) {
+                  _seenFocus = t.focusSeq;
+                  _focusOn(f);
+                } else {
+                  _followCamera();
+                }
               },
               onPositionChanged: (camera, hasGesture) {
                 if (!hasGesture) return; // chuyển động do app tự điều khiển

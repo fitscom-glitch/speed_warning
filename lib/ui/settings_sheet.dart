@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
+import 'camera_list_screen.dart';
 import 'theme.dart';
 
 void showSettingsSheet(BuildContext context, Tracker tracker) {
@@ -155,13 +156,27 @@ class _SettingsBody extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: tracker.testSanJose,
-                  icon: const Icon(Icons.cloud_download_outlined),
-                  label: const Text('Tải thử camera San José'),
-                ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      final nav = Navigator.of(context);
+                      nav.pop(); // đóng Cài đặt
+                      nav.push(MaterialPageRoute<void>(
+                        builder: (_) => CameraListScreen(tracker: tracker),
+                      ));
+                    },
+                    icon: const Icon(Icons.list_alt),
+                    label: const Text('Danh sách camera'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: tracker.testSanJose,
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Tải thử camera San José'),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 16),
@@ -169,6 +184,11 @@ class _SettingsBody extends StatelessWidget {
               'Bản đồ, camera và dữ liệu dự phòng: © OpenStreetMap contributors. '
               'Giới hạn tốc độ: TomTom / OpenStreetMap. '
               'Chỉ mang tính tham khảo, hãy luôn tuân thủ biển báo thực tế.',
+              style: TextStyle(color: AppColors.textDim, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Phiên bản $kAppVersion (build $kAppBuild)',
               style: TextStyle(color: AppColors.textDim, fontSize: 12),
             ),
           ],

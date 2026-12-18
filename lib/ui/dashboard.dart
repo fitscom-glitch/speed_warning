@@ -275,6 +275,14 @@ class _CameraCard extends StatelessWidget {
     return 'Camera ghi nhận từ +11 mph: phạt \$50–\$500';
   }
 
+  // Vị trí camera để hiện: ưu tiên tên giao lộ, bỏ tiền tố "San José • "
+  static String? _placeLine(Camera c) {
+    final raw = c.place ?? c.name?.replaceFirst('San José • ', '');
+    if (raw == null) return null;
+    final t = raw.trim();
+    return (t.isEmpty || t == 'San José') ? null : t;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = cam;
@@ -335,12 +343,23 @@ class _CameraCard extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                if (c.camera.name != null && c.camera.name!.isNotEmpty)
+                if (_placeLine(c.camera) != null)
                   Text(
-                    c.camera.name!,
+                    _placeLine(c.camera)!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                if (c.camera.note != null && c.camera.note!.isNotEmpty)
+                  Text(
+                    c.camera.note!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.black87, fontSize: 13),
+                    style: const TextStyle(color: Colors.black87, fontSize: 12),
                   ),
                 if (c.camera.isSanJose && !red)
                   Text(

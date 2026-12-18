@@ -7,7 +7,18 @@
 1. Push toàn bộ thư mục này lên nhánh `main`.
 2. Vào tab **Actions → Build Android APK** (tự chạy khi push, hoặc bấm *Run workflow*).
 3. Tải artifact **speed-warning-apk** → giải nén → cài `app-release.apk` lên điện thoại
-   (bật "Cài từ nguồn không xác định"). APK ký bằng debug key, chỉ để thử nghiệm.
+   (bật "Cài từ nguồn không xác định").
+
+### Cập nhật app mà không cần gỡ bản cũ
+- Mọi bản build đều ký bằng **một khoá cố định** (`tool/release.jks` + `tool/keystore.properties`), và số phiên bản
+  (`versionCode`) tự tăng theo số lần chạy workflow. Vì vậy cài bản mới **đè lên** bản cũ được, giữ nguyên cài đặt.
+- **Lần đầu** sau khi chuyển sang khoá này, bạn phải gỡ bản cũ một lần (bản cũ ký bằng khoá debug khác). Từ các lần sau thì không cần.
+- Workflow có bước "Kiểm tra APK được ký bằng khoá cố định": nếu APK ký sai khoá thì build báo lỗi đỏ.
+- Khoá nằm trong repo nên **chỉ phù hợp app cá nhân**. Nếu repo công khai hoặc muốn giữ khoá riêng tư: tạo khoá mới
+  (`keytool -genkeypair -keystore release.jks -alias speedwarning -keyalg RSA -keysize 2048 -validity 36500`),
+  mã hoá `base64 -w0 release.jks`, rồi đặt 4 GitHub secret `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+  `KEY_PASSWORD`; workflow sẽ dùng chúng thay cho khoá trong repo (và bạn nên xoá `tool/release.jks` khỏi repo).
+  **Đừng đánh mất khoá**: mất khoá là không cập nhật đè được nữa.
 
 ## Bản đồ: miễn phí, không cần API key
 Dùng `flutter_map` với ô bản đồ OpenStreetMap, không cần cấu hình gì thêm.
@@ -23,8 +34,18 @@ Không có key thì app dùng OpenStreetMap; có key thì ưu tiên TomTom, lỗ
 3. Chạy lại workflow. Workflow truyền key vào app bằng `--dart-define=TOMTOM_KEY=...`.
 
 Lưu ý: key nằm trong file APK nên đừng chia sẻ APK công khai.
-App tự tiết kiệm hạn mức: chỉ hỏi lại khi đã đi đủ xa, nhớ kết quả 10 phút theo từng đoạn đường,
+App hỏi lại giới hạn mỗi ~3 giây hoặc ~35 m (nhanh hơn khi vừa rẽ), tra cứu hơi lệch về phía trước để bù độ trễ, nhớ kết quả 30 phút theo từng đoạn đường,
 đếm số yêu cầu mỗi ngày và dừng ở 2.400 (xem trong Cài đặt).
+
+## Danh sách camera
+Nút camera (góc trên bên phải) mở **Danh sách camera**: toàn bộ camera đã biết, sắp theo khoảng cách, lọc theo loại; bấm một
+dòng để xem trên bản đồ. Trên bản đồ, camera là các chấm cam / đỏ, bấm vào để xem tên đường và ghi chú.
+- **Cập nhật danh sách**: tải lại dữ liệu chính thức San José và định vị lại các dòng chưa có toạ độ.
+- **Nhập**: dán link hoặc nội dung file CSV (cột `Name, Type, District, Location, Notes` như file của thành phố;
+  có thể thêm `Latitude, Longitude`). Danh sách mới thay danh sách gốc; app đổi tên đường ra toạ độ bằng OpenStreetMap
+  một lần rồi lưu vào máy. Menu ⋮ → "Quay về danh sách gốc" để bỏ danh sách đã nhập.
+- **Thêm camera tại vị trí hiện tại** (biểu tượng dấu +) cho camera chưa có trong danh sách.
+- Gần camera: thẻ camera hiện tên đường / ghi chú và app đọc "Phía trước … có camera …, tại <đường>".
 
 ## Tính năng
 - Tự định vị theo GPS thật ở mọi nơi; tự chọn mph (Mỹ) / km/h.

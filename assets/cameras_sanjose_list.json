@@ -2,391 +2,498 @@
  {
   "n": 1,
   "kind": "speed",
-  "district": 1,
   "street": "Saratoga Avenue",
   "rel": "south_of",
   "cross": [
    "Country Lane"
-  ]
+  ],
+  "district": 1,
+  "note": "South of Country Lane",
+  "title": "Saratoga Ave & Los Felice Dr",
+  "place": "Saratoga Avenue & Los Felice Drive"
  },
  {
   "n": 2,
   "kind": "speed",
-  "district": 1,
   "street": "Saratoga Avenue",
   "rel": "south_of",
   "cross": [
    "Olga Drive"
-  ]
+  ],
+  "district": 1,
+  "note": "South of Olga Drive",
+  "title": "Saratoga Ave & Borina Dr",
+  "place": "Saratoga Avenue & Borina Drive"
  },
  {
   "n": 3,
   "kind": "speed",
-  "district": 2,
   "street": "Blossom Hill Road",
   "rel": "west_of",
   "cross": [
    "Calpine Street"
-  ]
+  ],
+  "district": 2,
+  "note": "West of Calpine Street",
+  "title": "Blossom Hill Rd & Park Ln",
+  "place": "Blossom Hill Road & Park Lane"
  },
  {
   "n": 4,
   "kind": "speed",
-  "district": 2,
   "street": "Monterey Road",
   "rel": "between",
   "cross": [
    "Flintwell Way",
    "Ford Road"
-  ]
+  ],
+  "district": 2,
+  "note": "Between Flintwell Way and Ford Road",
+  "title": "Monterey Rd & Grandwell Way",
+  "place": "Monterey Road & Grandwell Way"
  },
  {
   "n": 5,
   "kind": "speed",
-  "district": 3,
   "street": "Santa Clara Street",
   "rel": "between",
   "cross": [
    "15th Street",
    "19th Street"
-  ]
+  ],
+  "district": 3,
+  "note": "Between 15th Street and 19th Street",
+  "title": "E Santa Clara St (Roosevelt Park)",
+  "place": "E Santa Clara St (Roosevelt Park)"
  },
  {
   "n": 6,
   "kind": "speed",
-  "district": 3,
   "street": "McKee Road",
   "rel": "between",
   "cross": [
    "34th Street",
    "McDonald Avenue"
-  ]
+  ],
+  "district": 3,
+  "note": "Between 34th Street and McDonald Avenue",
+  "title": "McKee Rd & Ann Darling Dr",
+  "place": "McKee Road & Ann Darling Drive"
  },
  {
   "n": 7,
   "kind": "speed",
-  "district": 4,
   "street": "Capitol Avenue",
   "rel": "south_of",
   "cross": [
    "Cropley Avenue"
-  ]
+  ],
+  "district": 4,
+  "note": "South of Cropley Avenue",
+  "title": "N Capitol Ave & Via Cinco de Mayo",
+  "place": "North Capitol Avenue & Via Cinco de Mayo"
  },
  {
   "n": 8,
   "kind": "speed",
-  "district": 4,
   "street": "First Street",
   "rel": "north_of",
   "cross": [
    "Montague Expressway"
-  ]
+  ],
+  "district": 4,
+  "note": "North of Montague Expressway",
+  "title": "N 1st St & Innovation Dr",
+  "place": "North First Street & Innovation Drive"
  },
  {
   "n": 9,
   "kind": "speed",
-  "district": 5,
   "street": "Alum Rock Avenue",
   "rel": "between",
   "cross": [
    "King Road",
    "McCreery Avenue"
-  ]
+  ],
+  "district": 5,
+  "note": "Between King Road and McCreery Avenue",
+  "title": "Alum Rock Ave & Kentucky Pl",
+  "place": "Alum Rock Avenue & Kentucky Place"
  },
  {
   "n": 10,
   "kind": "speed",
-  "district": 5,
   "street": "Capitol Avenue",
   "rel": "between",
   "cross": [
    "McKee Road",
    "Alum Rock Avenue"
-  ]
+  ],
+  "district": 5,
+  "note": "Between McKee Road and Alum Rock Avenue",
+  "title": "N Capitol Ave & Madden Ave",
+  "place": "North Capitol Avenue & Madden Avenue"
  },
  {
   "n": 11,
   "kind": "speed",
-  "district": 5,
   "street": "Jackson Avenue",
   "rel": "near",
   "cross": [
    "Kammerer Avenue"
-  ]
+  ],
+  "district": 5,
+  "note": "Near Kammerer Avenue",
+  "title": "S Jackson Ave & Kammerer Ave",
+  "place": "South Jackson Avenue & Kammerer Avenue"
  },
  {
   "n": 12,
   "kind": "speed",
-  "district": 5,
   "street": "McKee Road",
   "rel": "near",
   "cross": [
    "Prairie View Court"
-  ]
+  ],
+  "district": 5,
+  "note": "Near Prairie View Court",
+  "title": "McKee Rd & Giovanni Ct",
+  "place": "McKee Road & Giovanni Court"
  },
  {
   "n": 13,
   "kind": "speed",
-  "district": 5,
   "street": "Story Road",
   "rel": "between",
   "cross": [
    "Bal Harbor Way",
    "Hopkins Drive"
-  ]
+  ],
+  "district": 5,
+  "note": "Between Bal Harbor Way and Hopkins Drive",
+  "title": "Story Rd & McCreery Ave",
+  "place": "Story Road & McCreery Avenue"
  },
  {
   "n": 14,
   "kind": "speed",
-  "district": 5,
   "street": "White Road",
   "rel": "between",
   "cross": [
    "Candler Avenue",
    "Sienna Drive"
-  ]
+  ],
+  "district": 5,
+  "note": "Between Candler Avenue and Sienna Drive",
+  "title": "S White Rd & Sienna Dr",
+  "place": "South White Road & Sienna Drive"
  },
  {
   "n": 15,
   "kind": "speed",
-  "district": 6,
   "street": "Curtner Avenue",
   "rel": "between",
   "cross": [
    "Lincoln Avenue",
    "Celestine Avenue"
-  ]
+  ],
+  "district": 6,
+  "note": "Between Lincoln Avenue and Celestine Avenue",
+  "title": "Curtner Ave & Celestine Ave",
+  "place": "Curtner Avenue & Celestine Avenue"
  },
  {
   "n": 16,
   "kind": "speed",
-  "district": 7,
   "street": "Curtner Avenue",
   "rel": "between",
   "cross": [
    "Unified Way",
    "Monterey Road"
-  ]
+  ],
+  "district": 7,
+  "note": "Between Unified Way and Monterey Road",
+  "title": "Curtner Ave & Communications Hill Blvd",
+  "place": "Curtner Avenue & Communications Hill Boulevard"
  },
  {
   "n": 17,
   "kind": "speed",
-  "district": 7,
   "street": "Tully Road",
   "rel": "between",
   "cross": [
    "Senter Road",
    "Galveston Avenue"
-  ]
+  ],
+  "district": 7,
+  "note": "Between Senter Road and Galveston Avenue",
+  "title": "Tully Rd & La Ragione Ave",
+  "place": "Tully Road & La Ragione Avenue"
  },
  {
   "n": 18,
   "kind": "speed",
-  "district": 7,
   "street": "McLaughlin Avenue",
   "rel": "south_of",
   "cross": [
    "Malott Drive"
-  ]
+  ],
+  "district": 7,
+  "note": "South of Malott Drive",
+  "title": "McLaughlin Ave & Cheswick Dr",
+  "place": "McLaughlin Avenue & Cheswick Drive"
  },
  {
   "n": 19,
   "kind": "speed",
-  "district": 7,
   "street": "Monterey Road",
   "rel": "south_of",
   "cross": [
    "Stauffer Boulevard"
-  ]
+  ],
+  "district": 7,
+  "note": "South of Stauffer Boulevard",
+  "title": "Monterey Rd & Stauffer Blvd",
+  "place": "Monterey Road & Stauffer Boulevard"
  },
  {
   "n": 20,
   "kind": "speed",
-  "district": 7,
   "street": "Monterey Road",
   "rel": "between",
   "cross": [
    "Fehren Drive",
    "Southside Drive"
-  ]
+  ],
+  "district": 7,
+  "note": "Between Fehren Drive and Southside Drive",
+  "title": "Monterey Rd & Southside Dr",
+  "place": "Monterey Road & Southside Drive"
  },
  {
   "n": 21,
   "kind": "speed",
-  "district": 7,
   "street": "Story Road",
   "rel": "east_of",
   "cross": [
    "Senter Road"
-  ]
+  ],
+  "district": 7,
+  "note": "East of Senter Road at Coyote Creek",
+  "title": "Story Rd & Coyote Creek",
+  "place": "Story Road & Senter Road"
  },
  {
   "n": 22,
   "kind": "speed",
-  "district": 8,
   "street": "Tully Road",
   "rel": "between",
   "cross": [
    "Quimby Road",
    "Eastridge Lane"
-  ]
+  ],
+  "district": 8,
+  "note": "Between Quimby Road and Eastridge Lane",
+  "title": "Tully Rd & Eastridge Loop",
+  "place": "Tully Road & Eastridge Loop"
  },
  {
   "n": 23,
   "kind": "speed",
-  "district": 8,
   "street": "Tully Road",
   "rel": "near",
   "cross": [
    "Coconut Drive"
-  ]
+  ],
+  "district": 8,
+  "note": "Near Coconut Drive",
+  "title": "Tully Rd & Coconut Dr",
+  "place": "Tully Road & Coconut Drive"
  },
  {
   "n": 24,
   "kind": "speed",
-  "district": 8,
   "street": "Quimby Road",
   "rel": "between",
   "cross": [
    "Sand Point Drive",
    "Gavilan Drive"
-  ]
+  ],
+  "district": 8,
+  "note": "Between Sand Point Drive and Gavilan Drive",
+  "title": "Quimby Rd & Smithers Dr",
+  "place": "Quimby Road & Smithers Drive"
  },
  {
   "n": 25,
   "kind": "speed",
-  "district": 8,
   "street": "White Road",
   "rel": "between",
   "cross": [
    "Cunningham Avenue",
    "Rose Creek Drive"
-  ]
+  ],
+  "district": 8,
+  "note": "Between Cunningham Avenue and Rose Creek Drive",
+  "title": "S White Rd (Cunningham Park)",
+  "place": "S White Rd (Cunningham Park)"
  },
  {
   "n": 26,
   "kind": "speed",
-  "district": 8,
   "street": "White Road",
   "rel": "south_of",
   "cross": [
    "Westbranch Drive"
-  ]
+  ],
+  "district": 8,
+  "note": "South of Westbranch Drive",
+  "title": "S White Rd & Westgrove Ln",
+  "place": "South White Road & Westgrove Lane"
  },
  {
   "n": 27,
   "kind": "speed",
-  "district": 9,
   "street": "Branham Lane",
   "rel": "west_of",
   "cross": [
    "Sutcliff Avenue"
-  ]
+  ],
+  "district": 9,
+  "note": "West of Sutcliff Avenue",
+  "title": "Branham Ln & Sutcliff Ave",
+  "place": "Branham Lane & Sutcliff Avenue"
  },
  {
   "n": 28,
   "kind": "speed",
-  "district": 9,
   "street": "Camden Avenue",
   "rel": "between",
   "cross": [
    "Lancaster Drive",
    "Lencar Way"
-  ]
+  ],
+  "district": 9,
+  "note": "Between Lancaster Drive and Lencar Way",
+  "title": "Camden Ave & Nelson Way",
+  "place": "Camden Avenue & Nelson Way"
  },
  {
   "n": 29,
   "kind": "speed",
-  "district": 9,
   "street": "Hillsdale Avenue",
   "rel": "between",
   "cross": [
    "Meridian Avenue",
    "Jarvis Avenue"
-  ]
+  ],
+  "district": 9,
+  "note": "Between Meridian Avenue and Jarvis Avenue",
+  "title": "Hillsdale Ave & San Clemente Ave",
+  "place": "Hillsdale Avenue & San Clemente Ave"
  },
  {
   "n": 30,
   "kind": "speed",
-  "district": 10,
   "street": "Blossom Hill Road",
   "rel": "east_of",
   "cross": [
    "Shadowcrest Way"
-  ]
+  ],
+  "district": 10,
+  "note": "East of Shadowcrest Way",
+  "title": "Blossom Hill Rd & Shadowcrest Way",
+  "place": "Blossom Hill Road & Shadowcrest Way"
  },
  {
   "n": 31,
   "kind": "speed",
-  "district": 10,
   "street": "Camden Avenue",
   "rel": "near",
   "cross": [
    "Creek Bank Court"
-  ]
+  ],
+  "district": 10,
+  "note": "Near Creek Bank Court",
+  "title": "Camden Ave & Redmond Ave",
+  "place": "Camden Avenue & Redmond Avenue"
  },
  {
   "n": 32,
   "kind": "speed",
-  "district": 10,
   "street": "Santa Teresa Boulevard",
   "rel": "near",
   "cross": [
    "Ashburton Drive"
-  ]
+  ],
+  "district": 10,
+  "note": "Near Ashburton Drive",
+  "title": "Santa Teresa Blvd & Ashburton Dr",
+  "place": "Santa Teresa Boulevard & Ashburton Drive"
  },
  {
   "n": 33,
   "kind": "speed",
-  "district": 10,
   "street": "Santa Teresa Boulevard",
   "rel": "north_of",
   "cross": [
    "Cheltenham Way"
-  ]
+  ],
+  "district": 10,
+  "note": "North of Cheltenham Way",
+  "title": "Santa Teresa Blvd & Cheltenham Pl",
+  "place": "Santa Teresa Boulevard & Cheltenham Place"
  },
  {
   "n": 1,
   "kind": "redlight",
-  "district": 2,
   "street": "Monterey Road",
   "rel": "at",
   "cross": [
    "Branham Lane"
   ],
-  "note": "hướng nam / southbound"
+  "district": 2,
+  "note": "Southbound Monterey Rd",
+  "title": "Monterey Rd & Branham Ln",
+  "place": "Monterey Road & Branham Lane"
  },
  {
   "n": 2,
   "kind": "redlight",
-  "district": 3,
   "street": "Keyes Street",
   "rel": "at",
   "cross": [
-   "South Third Street"
+   "South 3rd Street"
   ],
-  "note": "hướng tây / westbound"
+  "district": 3,
+  "note": "Westbound Keyes St",
+  "title": "Keyes St & S 3rd St",
+  "place": "Keyes Street & South 3rd Street"
  },
  {
   "n": 3,
   "kind": "redlight",
-  "district": 6,
   "street": "Leigh Avenue",
   "rel": "at",
   "cross": [
    "Parkmoor Avenue"
   ],
-  "note": "hướng nam / southbound"
+  "district": 6,
+  "note": "Southbound Leigh Ave",
+  "title": "Leigh Ave & Parkmoor Ave",
+  "place": "Leigh Avenue & Parkmoor Avenue"
  },
  {
   "n": 4,
   "kind": "redlight",
-  "district": 9,
-  "street": "South Bascom Avenue",
+  "street": "Bascom Avenue",
   "rel": "at",
   "cross": [
    "Camden Avenue"
   ],
-  "note": "hướng bắc / northbound"
+  "district": 9,
+  "note": "Northbound Bascom Ave",
+  "title": "S Bascom Ave & Camden Ave",
+  "place": "South Bascom Avenue & Camden Avenue"
  }
 ]

@@ -100,3 +100,92 @@ if gp.exists():
         )
         print("Added suppressUnsupportedCompileSdk to", gp)
 
+
+
+# --- Khoá ký cố định: mọi bản build ký cùng một khoá để cài đè lên bản cũ (không cần gỡ app) ---
+import shutil
+import sys
+
+props = {}
+kp = pathlib.Path("tool/keystore.properties")
+if kp.exists():
+    for line in kp.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            props[k.strip()] = v.strip()
+
+ks_file = pathlib.Path("tool") / props.get("storeFile", "release.jks")
+if not props or not ks_file.exists():
+    print("CẢNH BÁO: không có tool/keystore.properties hoặc keystore -> APK ký bằng khoá debug (mỗi lần build một khoá khác).")
+else:
+    shutil.copy(ks_file, "android/app/release.jks")
+
+    def groovy_str(x):
+        return "'" + x.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    def kotlin_str(x):
+        return '"' + x.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+
+    patched = False
+    for name in ("android/app/build.gradle", "android/app/build.gradle.kts"):
+        f = pathlib.Path(name)
+        if not f.exists():
+            continue
+        t = f.read_text(encoding="utf-8")
+        if "release.jks" in t:
+            patched = True
+            continue
+        kts = name.endswith(".kts")
+        if kts:
+            block = (
+                "    signingConfigs {\n"
+                '        create("release") {\n'
+                '            storeFile = file("release.jks")\n'
+                f"            storePassword = {kotlin_str(props['storePassword'])}\n"
+                f"            keyAlias = {kotlin_str(props['keyAlias'])}\n"
+                f"            keyPassword = {kotlin_str(props.get('keyPassword', props['storePassword']))}\n"
+                "        }\n"
+                "    }\n\n"
+            )
+            use = 'signingConfig = signingConfigs.getByName("release")'
+        else:
+            block = (
+                "    signingConfigs {\n"
+                "        release {\n"
+                "            storeFile file('release.jks')\n"
+                f"            storePassword {groovy_str(props['storePassword'])}\n"
+                f"            keyAlias {groovy_str(props['keyAlias'])}\n"
+                f"            keyPassword {groovy_str(props.get('keyPassword', props['storePassword']))}\n"
+                "        }\n"
+                "    }\n\n"
+            )
+            use = "signingConfig = signingConfigs.release"
+
+        m = re.search(r"^[ \t]*buildTypes\s*\{", t, flags=re.M)
+        if not m:
+            continue
+        t = t[: m.start()] + block + t[m.start():]
+
+        t2 = re.sub(
+            r"signingConfig\s*=?\s*signingConfigs(?:\.getByName\(\s*[\"']debug[\"']\s*\)|\.debug)",
+            use,
+            t,
+        )
+        if t2 == t:
+            t2 = re.sub(
+                r"(buildTypes\s*\{\s*(?:getByName\(\s*[\"']release[\"']\s*\)|release)\s*\{)",
+                lambda mm: mm.group(1) + "\n            " + use,
+                t,
+                count=1,
+            )
+        if t2 == t:
+            continue
+        f.write_text(t2, encoding="utf-8")
+        print("Đã cấu hình khoá ký cố định trong", f)
+        patched = True
+        break
+
+    if not patched:
+        print("LỖI: không vá được build.gradle để dùng khoá ký cố định (cấu trúc file lạ).")
+        sys.exit(1)

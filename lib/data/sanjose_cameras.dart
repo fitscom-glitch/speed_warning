@@ -26,23 +26,42 @@ class SanJoseCameras {
   /// Trạng thái hiển thị trong Cài đặt.
   String get status => list.total == 0
       ? _status
-      : '$_status • danh sách dự phòng: ${list.resolvedCount}/${list.total} vị trí đã định vị';
+      : '$_status • danh sách ${list.isCustom ? "(đã nhập)" : "(gốc)"}: '
+          '${list.resolvedCount}/${list.total} vị trí đã định vị';
 
   /// Đã tải xong dữ liệu chính thức ít nhất một lần.
   bool get loaded => _all.isNotEmpty;
 
+  /// Camera chính thức (đã bổ sung tên đường từ danh sách nếu khớp vị trí).
+  List<Camera> get official => [for (final c in _all) enrich(c)];
+
   static bool covers(double lat, double lon) =>
       lat >= 37.05 && lat <= 37.55 && lon >= -122.15 && lon <= -121.50;
 
-  /// Tải ngay, bất kể đang ở đâu (nút "Tải thử" trong Cài đặt) để kiểm tra nguồn dữ liệu.
-  Future<void> testLoad() async {
-    _status = 'Đang tải…';
-    await _load();
-    if (_all.length < 20) {
-      // dữ liệu chính thức thiếu: bắt đầu định vị danh sách dự phòng theo tên đường
-      await list.nearby(37.3382, -121.8863, 30000);
-    }
+  /// Thêm tên giao lộ / ghi chú từ danh sách theo tên đường vào camera chính thức (nếu khớp trong 250 m).
+  Camera enrich(Camera c) {
+    final e = list.match(c.kind, c.lat, c.lon);
+    if (e == null) return c;
+    return Camera(
+      id: c.id,
+      lat: c.lat,
+      lon: c.lon,
+      kind: c.kind,
+      name: 'San José • ${e.display}',
+      place: e.place ?? e.display,
+      note: e.note,
+    );
   }
+
+  /// Tải lại ngay, bất kể đang ở đâu (nút "Cập nhật" / "Tải thử"): dữ liệu chính thức + định vị lại danh sách.
+  Future<void> refresh() async {
+    _status = 'Đang tải…';
+    await list.ensureLoaded();
+    await _load();
+    list.startResolving(retry: true);
+  }
+
+  Future<void> testLoad() => refresh();
 
   Future<List<Camera>> nearby(double lat, double lon, double radiusM) async {
     if (!covers(lat, lon)) {
@@ -53,11 +72,16 @@ class SanJoseCameras {
       }
       return const [];
     }
+    await list.ensureLoaded();
     final at = _loadedAt;
     if (at == null || DateTime.now().difference(at) > _ttl) {
       await _load();
     }
-    final official = _all.where((c) => distanceM(lat, lon, c.lat, c.lon) <= radiusM).toList();
+    list.startResolving(); // định vị nền (một lần, lưu vào máy) để bổ sung tên đường cho camera
+    final official = [
+      for (final c in _all)
+        if (distanceM(lat, lon, c.lat, c.lon) <= radiusM) enrich(c),
+    ];
     if (_all.length >= 20) return official; // dữ liệu chính thức đã đầy đủ
 
     // Dữ liệu chính thức thiếu hoặc không tải được: bổ sung từ danh sách theo tên đường

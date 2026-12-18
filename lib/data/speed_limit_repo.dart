@@ -11,7 +11,7 @@ class _Cached {
 
 /// Giới hạn tốc độ của con đường đang chạy.
 /// 1) TomTom (nếu có key và còn hạn mức)  2) OpenStreetMap qua Overpass (dự phòng).
-/// Kết quả được nhớ 10 phút theo ô ~11 m + hướng, để chạy lại đoạn đường cũ không tốn thêm yêu cầu.
+/// Kết quả được nhớ 30 phút theo ô ~11 m + hướng, để chạy lại đoạn đường cũ không tốn thêm yêu cầu.
 class SpeedLimitRepository {
   final TomTomSpeedLimit tomtom = TomTomSpeedLimit();
   String? tomtomError; // lỗi TomTom gần nhất (hiện trong Cài đặt)
@@ -27,7 +27,7 @@ class SpeedLimitRepository {
     final hb = heading == null ? '-' : '${(heading / 45).round() % 8}';
     final key = '${lat.toStringAsFixed(4)},${lon.toStringAsFixed(4)},$hb';
     final hit = _cache[key];
-    if (hit != null && DateTime.now().difference(hit.at) < const Duration(minutes: 10)) {
+    if (hit != null && DateTime.now().difference(hit.at) < const Duration(minutes: 30)) {
       return hit.limit;
     }
 

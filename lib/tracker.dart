@@ -46,8 +46,15 @@ class Tracker extends ChangeNotifier {
   LimitLookup limitLookup = LimitLookup.idle;
   String? limitError;
   NearbyCamera? nextCamera;
-  List<Camera> cameras = const [];
+  List<Camera> cameras = const []; // camera trong bán kính 4 km (dùng để cảnh báo)
+  List<Camera> mapCameras = const []; // mọi camera đã biết (đánh dấu trên bản đồ)
   int camVersion = 0;
+  bool updatingCameras = false;
+
+  // camera được chọn từ danh sách để xem trên bản đồ
+  Camera? focused;
+  int focusSeq = 0;
+  DateTime focusAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   // --- Hành trình
   bool tripActive = false;
@@ -110,6 +117,7 @@ class Tracker extends ChangeNotifier {
   Position? _limitPos;
   DateTime _limitAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _limitBusy = false;
+  double? _limitHeading;
   String? _candKey;
   int _candHits = 0;
 
@@ -149,6 +157,8 @@ class Tracker extends ChangeNotifier {
     if (!_inited) {
       _inited = true;
       await camRepo.loadLocal();
+      camRepo.sanJose.list.onChanged = _onCamListChanged;
+      _rebuildMapCameras();
       await limitRepo.init();
       await alerts.init();
     }
@@ -306,26 +316,40 @@ class Tracker extends ChangeNotifier {
 
   // ---------------------------------------------------------------- Tốc độ tối đa
 
-  // Tiết kiệm hạn mức API (TomTom miễn phí 2.500 yêu cầu/ngày): chỉ hỏi lại khi đã đi đủ xa
-  // (xa hơn khi chạy nhanh), tối thiểu cách nhau 5 giây. Đứng yên thì không hỏi lại;
-  // chưa có dữ liệu thì thử lại sau 20 giây, đã có thì làm mới sau 3 phút.
+  // Hỏi lại giới hạn tốc độ thường xuyên để bắt kịp biển báo mới, nhưng vẫn tiết kiệm hạn mức TomTom
+  // (miễn phí 2.500 yêu cầu/ngày): mỗi ~3 giây hoặc ~35 m, nhanh hơn khi vừa rẽ sang đường khác.
+  // Đứng yên thì không hỏi lại; chưa có dữ liệu thì thử lại sau 4 giây, đã có thì làm mới sau 2 phút.
   void _maybeRefreshLimit(Position p, double mps) {
     if (_limitBusy) return;
     final now = DateTime.now();
     final since = now.difference(_limitAt);
-    if (since < const Duration(seconds: 5)) return;
+    if (since < const Duration(milliseconds: 1500)) return;
     final moved = _limitPos == null
         ? double.infinity
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
-    final needMove = math.max(60.0, mps * 6);
-    if (moved < needMove) {
-      final retry = limit != null ? const Duration(minutes: 3) : const Duration(seconds: 20);
+    final turned = (_limitHeading != null && mps > 3) ? angleDiffDeg(heading, _limitHeading!) : 0.0;
+    final needMove = math.max(35.0, mps * 3);
+    final due = moved >= needMove || (turned > 35 && moved >= 10);
+    if (!due) {
+      final retry = limit != null ? const Duration(minutes: 2) : const Duration(seconds: 4);
       if (since < retry) return;
     }
     _limitBusy = true;
     _limitPos = p;
     _limitAt = now;
+    _limitHeading = mps > 3 ? heading : null;
     _refreshLimit(p, mps);
+  }
+
+  /// Điểm tra cứu: nhích về phía trước theo hướng chạy (~1,2 giây đường đi, tối đa 30 m)
+  /// để bù độ trễ của mạng, giới hạn mới hiện ra sớm hơn.
+  List<double> _lookupPoint(Position p, double mps) {
+    if (mps < 4) return [p.latitude, p.longitude];
+    final d = math.min(mps * 1.2, 30.0);
+    final h = heading * math.pi / 180.0;
+    final dLat = d * math.cos(h) / 111320.0;
+    final dLon = d * math.sin(h) / (111320.0 * math.cos(p.latitude * math.pi / 180.0));
+    return [p.latitude + dLat, p.longitude + dLon];
   }
 
   Future<void> _refreshLimit(Position p, double mps) async {
@@ -334,9 +358,10 @@ class Tracker extends ChangeNotifier {
       notifyListeners();
     }
     try {
+      final pt = _lookupPoint(p, mps);
       final l = await limitRepo.fetch(
-        p.latitude,
-        p.longitude,
+        pt[0],
+        pt[1],
         heading: mps > 2 ? heading : null,
       );
       limitLookup = l == null ? LimitLookup.none : LimitLookup.ok;
@@ -352,8 +377,8 @@ class Tracker extends ChangeNotifier {
     }
   }
 
-  /// Chỉ đổi giới hạn khi 2 lần đọc liên tiếp cùng kết quả (tránh nhấp nháy),
-  /// lần đầu tiên có dữ liệu thì nhận ngay.
+  /// Chỉ đổi giới hạn khi kết quả mới đủ tin cậy (tránh nhấp nháy): lần đầu có dữ liệu hoặc kết quả
+  /// từ TomTom thì nhận ngay, nguồn OpenStreetMap cần 2 lần đọc liên tiếp giống nhau.
   void _applyLimit(SpeedLimit? l) {
     final newKey = l?.key ?? '-';
     final curKey = limit?.key ?? '-';
@@ -368,7 +393,7 @@ class Tracker extends ChangeNotifier {
       _candKey = newKey;
       _candHits = 1;
     }
-    final need = limit == null ? 1 : 2;
+    final need = (limit == null || (l != null && l.source == 'TomTom')) ? 1 : 2;
     if (_candHits >= need) {
       final old = limit;
       limit = l;
@@ -403,11 +428,103 @@ class Tracker extends ChangeNotifier {
   Future<void> _refreshCameras(Position p) async {
     try {
       cameras = await camRepo.fetchNearby(p.latitude, p.longitude);
+      _rebuildMapCameras();
       camVersion++;
       notifyListeners();
     } finally {
       _camBusy = false;
     }
+  }
+
+  void _rebuildMapCameras() {
+    mapCameras = camRepo.mergeForMap(cameras);
+  }
+
+  // Có thêm toạ độ mới (định vị nền xong một dòng) hoặc danh sách đổi
+  void _onCamListChanged() {
+    _rebuildMapCameras();
+    camVersion++;
+    notifyListeners();
+  }
+
+  Future<void> _refreshCamerasNow() async {
+    final p = pos;
+    if (p != null) {
+      try {
+        cameras = await camRepo.fetchNearby(p.latitude, p.longitude);
+      } catch (_) {}
+      _camCenter = p;
+      _camAt = DateTime.now();
+    }
+    _rebuildMapCameras();
+    camVersion++;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- Danh sách camera
+
+  /// Danh sách camera cho màn hình "Danh sách camera".
+  List<CameraEntry> cameraEntries() => camRepo.listAll(cameras);
+
+  /// Cập nhật danh sách mới: tải lại dữ liệu chính thức San José + định vị lại danh sách theo tên đường.
+  Future<String> updateCameraList() async {
+    if (updatingCameras) return 'Đang cập nhật…';
+    updatingCameras = true;
+    notifyListeners();
+    try {
+      await camRepo.sanJose.refresh();
+      await _refreshCamerasNow();
+      return camRepo.sanJose.status;
+    } catch (e) {
+      return 'Lỗi cập nhật: $e';
+    } finally {
+      updatingCameras = false;
+      notifyListeners();
+    }
+  }
+
+  /// Nhập danh sách mới: dán nội dung CSV hoặc đường link tới file CSV.
+  Future<String> importCameraList(String input) async {
+    final s = input.trim();
+    if (s.isEmpty) return 'Chưa có nội dung để nhập.';
+    try {
+      final list = camRepo.sanJose.list;
+      final n = s.startsWith('http') ? await list.importUrl(s) : await list.importCsv(s);
+      await _refreshCamerasNow();
+      return 'Đã nhập $n camera. Đang định vị theo tên đường (có thể mất vài phút, chỉ làm một lần).';
+    } catch (e) {
+      final msg = e is FormatException ? e.message : e.toString();
+      return 'Không nhập được: $msg';
+    }
+  }
+
+  Future<String> restoreCameraList() async {
+    await camRepo.sanJose.list.restoreDefault();
+    await _refreshCamerasNow();
+    return 'Đã quay về danh sách gốc của app.';
+  }
+
+  /// Thêm camera tại đúng vị trí hiện tại (khi bạn vừa đi ngang một camera chưa có trong danh sách).
+  Future<String> addUserCameraHere(CameraKind kind, String name) async {
+    final p = pos;
+    if (p == null) return 'Chưa có vị trí GPS.';
+    await camRepo.addUser(p.latitude, p.longitude, kind, name);
+    await _refreshCamerasNow();
+    return 'Đã thêm camera tại vị trí hiện tại.';
+  }
+
+  Future<void> removeUserCamera(String id) async {
+    await camRepo.removeUser(id);
+    await _refreshCamerasNow();
+  }
+
+  /// Mở bản đồ và đưa camera này vào giữa màn hình.
+  void focusCamera(Camera c) {
+    if (!settings.showMap) settings.update(() => settings.showMap = true);
+    focused = c;
+    focusSeq++;
+    focusAt = DateTime.now();
+    notifyListeners();
   }
 
   // Camera "phía trước": trong ~15 giây đường đi (300–900 m) và lệch hướng <= 50°

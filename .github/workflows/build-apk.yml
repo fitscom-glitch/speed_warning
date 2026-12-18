@@ -29,7 +29,25 @@ jobs:
           flutter create --platforms=android --project-name speed_warning --org com.example .
           rm -rf test
 
-      - name: Patch AndroidManifest
+      # Khoá ký: mặc định dùng tool/release.jks đi kèm repo. Muốn giữ khoá riêng tư thì đặt 4 secret
+      # KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD (xem README), bước này sẽ dùng chúng.
+      - name: Chọn khoá ký
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > tool/release.jks
+            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" > tool/keystore.properties
+            echo "Dùng khoá ký từ GitHub Secrets"
+          else
+            echo "Dùng khoá ký đi kèm repo (tool/release.jks)"
+          fi
+
+      - name: Patch AndroidManifest + khoá ký
         run: python3 tool/patch_android.py
 
       - run: flutter pub get
@@ -41,7 +59,24 @@ jobs:
       - name: Build release APK
         env:
           TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
-        run: flutter build apk --release --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY"
+        # --build-number = versionCode: tăng dần theo số lần chạy workflow, để Android cho cài đè bản mới
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY"
+
+      - name: Kiểm tra APK được ký bằng khoá cố định
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          "$APKSIGNER" verify --print-certs "$APK" | tee sig.txt
+          GOT=$(grep -m1 'SHA-256 digest' sig.txt | sed 's/.*: //' | tr -d ': ' | tr 'A-F' 'a-f')
+          PASS=$(grep '^storePassword=' tool/keystore.properties | cut -d= -f2-)
+          ALIAS=$(grep '^keyAlias=' tool/keystore.properties | cut -d= -f2-)
+          WANT=$(keytool -list -v -keystore tool/release.jks -storepass "$PASS" -alias "$ALIAS" | grep 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ': ' | tr 'A-F' 'a-f')
+          echo "Dấu vân tay APK : $GOT"
+          echo "Dấu vân tay khoá: $WANT"
+          if [ -z "$GOT" ] || [ "$GOT" != "$WANT" ]; then
+            echo "::error::APK không được ký bằng khoá cố định, bản này sẽ không cài đè được lên bản trước."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

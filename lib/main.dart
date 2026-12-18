@@ -4,6 +4,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'settings.dart';
 import 'tracker.dart';
+import 'ui/camera_list_screen.dart';
 import 'ui/dashboard.dart';
 import 'ui/map_view.dart';
 import 'ui/settings_sheet.dart';
@@ -76,11 +77,15 @@ class _HomePageState extends State<HomePage> {
             builder: (context, box) {
               final land = box.maxWidth > box.maxHeight;
               void openSettings() => showSettingsSheet(context, tracker);
+              void openCameras() => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => CameraListScreen(tracker: tracker)),
+                  );
 
               final header = _Header(
                 tracker: tracker,
                 settings: widget.settings,
                 onSettings: openSettings,
+                onCameras: openCameras,
               );
 
               // Không có bản đồ: bảng đồng hồ chiếm cả màn hình
@@ -164,11 +169,13 @@ class _Header extends StatelessWidget {
     required this.tracker,
     required this.settings,
     required this.onSettings,
+    required this.onCameras,
   });
 
   final Tracker tracker;
   final AppSettings settings;
   final VoidCallback onSettings;
+  final VoidCallback onCameras;
 
   @override
   Widget build(BuildContext context) {
@@ -182,6 +189,8 @@ class _Header extends StatelessWidget {
             icon: settings.voice ? Icons.volume_up : Icons.volume_off,
             onTap: () => settings.update(() => settings.voice = !settings.voice),
           ),
+          const SizedBox(width: 8),
+          RoundIconButton(icon: Icons.videocam, onTap: onCameras),
           const SizedBox(width: 8),
           RoundIconButton(icon: Icons.settings, onTap: onSettings),
         ],

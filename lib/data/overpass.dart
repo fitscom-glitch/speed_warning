@@ -77,7 +77,7 @@ Future<List<dynamic>> _run(String query) async {
             headers: {'User-Agent': 'SpeedWarning/1.2 (Flutter app)'},
             body: {'data': query},
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 6));
 
       if (res.statusCode != 200) {
         final ra = int.tryParse(res.headers['retry-after'] ?? '');

@@ -4,3 +4,6 @@ build/
 *.iml
 .idea/
 local.properties
+
+# Giữ khoá ký cố định trong repo (xem README)
+!tool/release.jks
