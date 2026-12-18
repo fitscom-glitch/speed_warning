@@ -28,6 +28,9 @@ class TomTomSpeedLimit {
 
   bool get enabled => kTomTomKey.isNotEmpty;
 
+  /// Bỏ chặn tạm thời (sau lỗi 429 / 401) để người dùng thử lại thủ công. Không vượt được hạn mức ngày.
+  void resetBlock() => _blockedUntil = null;
+
   bool get available =>
       enabled &&
       usedToday < dailyCap &&

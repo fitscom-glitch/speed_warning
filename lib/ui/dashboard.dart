@@ -11,7 +11,7 @@ import '../units.dart';
 import 'speed_gauge.dart';
 import 'theme.dart';
 
-/// Bảng đồng hồ: tốc độ, giới hạn, camera phía trước, hành trình.
+/// Bảng đồng hồ: tốc độ, giới hạn, camera phía trước (hành trình mở từ nút trên thanh trên cùng).
 class DashboardPanel extends StatelessWidget {
   const DashboardPanel({
     super.key,
@@ -72,8 +72,6 @@ class DashboardPanel extends StatelessWidget {
                 overMph: t.overMph,
                 speedMph: t.speedMph,
               ),
-              const SizedBox(height: 12),
-              _TripCard(tracker: t),
             ],
           );
 
@@ -153,11 +151,16 @@ class _SpeedBlock extends StatelessWidget {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                LimitSign(
-                  limit: t.limitValue,
-                  mph: t.mph,
-                  width: signW,
-                  estimated: t.limit?.estimated ?? false,
+                // chạm vào biển để hỏi lại giới hạn (khi bị lỗi cập nhật hoặc muốn làm mới)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: t.retryLimit,
+                  child: LimitSign(
+                    limit: t.limitValue,
+                    mph: t.mph,
+                    width: signW,
+                    estimated: t.limit?.estimated ?? false,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _StatusChip(tracker: t, width: signW + 16),
@@ -177,8 +180,8 @@ class _SpeedBlock extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Text(
-              err,
-              maxLines: 6,
+              'Chạm vào biển giới hạn để thử lại.\n$err',
+              maxLines: 7,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 11, color: AppColors.textDim),
@@ -206,7 +209,7 @@ class _StatusChip extends StatelessWidget {
     } else if (t.limitValue == null) {
       switch (t.limitLookup) {
         case LimitLookup.error:
-          text = 'Lỗi tải dữ liệu';
+          text = 'Lỗi • chạm biển để thử lại';
           color = AppColors.warn;
           break;
         case LimitLookup.none:
@@ -381,106 +384,6 @@ class _CameraCard extends StatelessWidget {
               color: Colors.black,
               fontSize: 24,
               fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TripCard extends StatelessWidget {
-  const _TripCard({required this.tracker});
-
-  final Tracker tracker;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tracker;
-    final u = t.units;
-    final hasData = t.tripDistanceM > 0 || t.tripElapsed.inSeconds > 0;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHi,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.route, size: 20, color: AppColors.accent),
-              const SizedBox(width: 8),
-              const Text(
-                'Hành trình',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              if (hasData && !t.tripActive)
-                IconButton(
-                  onPressed: t.resetTrip,
-                  icon: const Icon(Icons.refresh),
-                  tooltip: 'Đặt lại',
-                  visualDensity: VisualDensity.compact,
-                ),
-              FilledButton.icon(
-                onPressed: t.toggleTrip,
-                style: FilledButton.styleFrom(
-                  backgroundColor: t.tripActive ? AppColors.danger : AppColors.accent,
-                  foregroundColor: t.tripActive ? Colors.white : Colors.black,
-                ),
-                icon: Icon(t.tripActive ? Icons.stop : Icons.play_arrow),
-                label: Text(t.tripActive ? 'Dừng' : (hasData ? 'Tiếp tục' : 'Bắt đầu')),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _Stat(label: 'Quãng đường', value: u.tripDistance(t.tripDistanceM)),
-              _Stat(label: 'Thời gian', value: fmtDuration(t.tripElapsed)),
-              _Stat(
-                label: 'Trung bình',
-                value: '${u.fromMps(t.tripAvgMps).round()} ${u.speedLabel}',
-              ),
-              _Stat(
-                label: 'Tối đa',
-                value: '${u.fromMps(t.tripMaxMps).round()} ${u.speedLabel}',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 11, color: AppColors.textDim),
             ),
           ),
         ],

@@ -4,6 +4,7 @@ import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
+import 'limit_points_screen.dart';
 import 'theme.dart';
 
 void showSettingsSheet(BuildContext context, Tracker tracker) {
@@ -114,6 +115,24 @@ class _SettingsBody extends StatelessWidget {
 
             _title('Bản đồ'),
             _switch('Hiện bản đồ (OpenStreetMap)', s.showMap, (v) => s.showMap = v, s),
+            const SizedBox(height: 6),
+            SegmentedButton<MapTheme>(
+              segments: const [
+                ButtonSegment(value: MapTheme.auto, label: Text('Tự động'), icon: Icon(Icons.brightness_auto)),
+                ButtonSegment(value: MapTheme.light, label: Text('Sáng'), icon: Icon(Icons.light_mode)),
+                ButtonSegment(value: MapTheme.dark, label: Text('Tối'), icon: Icon(Icons.dark_mode)),
+              ],
+              selected: {s.mapTheme},
+              onSelectionChanged: (v) => s.update(() => s.mapTheme = v.first),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Tự động: bản đồ sáng / tối theo chế độ sáng / tối của điện thoại. '
+                'Cũng đổi nhanh được bằng nút mặt trời / mặt trăng trên bản đồ.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 12),
+              ),
+            ),
 
             _title('Nguồn giới hạn tốc độ'),
             Text(
@@ -121,10 +140,25 @@ class _SettingsBody extends StatelessWidget {
                   ? 'Bản build này chưa có TOMTOM_API_KEY nên đang dùng OpenStreetMap.'
                   : 'Ưu tiên TomTom, dự phòng OpenStreetMap. Hôm nay đã dùng '
                       '${tracker.limitRepo.tomtom.usedToday} yêu cầu TomTom '
-                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400). '
-                      'Đã lưu ${tracker.limitRepo.store.count} điểm giới hạn trong máy, '
-                      'chạy lại đoạn đường cũ sẽ không tốn thêm yêu cầu.',
+                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400).',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonalIcon(
+                  onPressed: () {
+                    final nav = Navigator.of(context);
+                    nav.pop(); // đóng Cài đặt
+                    nav.push(MaterialPageRoute<void>(
+                      builder: (_) => LimitPointsScreen(tracker: tracker),
+                    ));
+                  },
+                  icon: const Icon(Icons.pin_drop_outlined),
+                  label: Text('Điểm giới hạn đã lưu (${tracker.limitRepo.store.count})'),
+                ),
+              ),
             ),
             if (kTomTomKey.isNotEmpty && tracker.limitRepo.tomtomError != null)
               Padding(

@@ -6,6 +6,7 @@ import 'settings.dart';
 import 'tracker.dart';
 import 'ui/camera_list_screen.dart';
 import 'ui/dashboard.dart';
+import 'ui/trip_sheet.dart';
 import 'ui/map_view.dart';
 import 'ui/settings_sheet.dart';
 import 'ui/theme.dart';
@@ -112,11 +113,14 @@ class _HomePageState extends State<HomePage> {
                     MaterialPageRoute<void>(builder: (_) => CameraListScreen(tracker: tracker)),
                   );
 
+              void openTrip() => showTripSheet(context, tracker);
+
               final header = _Header(
                 tracker: tracker,
                 settings: widget.settings,
                 onSettings: openSettings,
                 onCameras: openCameras,
+                onTrip: openTrip,
               );
 
               // Không có bản đồ: bảng đồng hồ chiếm cả màn hình
@@ -201,12 +205,14 @@ class _Header extends StatelessWidget {
     required this.settings,
     required this.onSettings,
     required this.onCameras,
+    required this.onTrip,
   });
 
   final Tracker tracker;
   final AppSettings settings;
   final VoidCallback onSettings;
   final VoidCallback onCameras;
+  final VoidCallback onTrip;
 
   @override
   Widget build(BuildContext context) {
@@ -222,6 +228,9 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           RoundIconButton(icon: Icons.videocam, onTap: onCameras),
+          const SizedBox(width: 8),
+          // sáng lên khi đang ghi hành trình
+          RoundIconButton(icon: Icons.route, onTap: onTrip, active: tracker.tripActive),
           const SizedBox(width: 8),
           RoundIconButton(icon: Icons.settings, onTap: onSettings),
         ],

@@ -29,6 +29,14 @@ class Camera {
   bool get isSanJose => id.startsWith('sj_');
 }
 
+/// Ghim tạm trên bản đồ (xem điểm giới hạn đã lưu).
+class MapPin {
+  const MapPin(this.lat, this.lon, this.label);
+  final double lat;
+  final double lon;
+  final String label;
+}
+
 /// Một dòng trong màn hình "Danh sách camera" (camera = null: chưa định vị được toạ độ).
 class CameraEntry {
   const CameraEntry({

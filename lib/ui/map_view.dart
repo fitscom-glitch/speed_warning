@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../geo.dart';
 import '../models.dart';
+import '../settings.dart';
 import '../tracker.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -52,6 +53,8 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
   int _seenCam = -1;
   int _seenTrip = -1;
   int _seenFocus = 0;
+  int _seenPin = 0;
+  MapPin? _pinShown; // ghim tạm (điểm giới hạn đã lưu) đang hiện
   List<Marker> _camMarkers = const [];
   List<Polyline> _lines = const [];
 
@@ -70,6 +73,7 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
     _seenCam = t.camVersion;
     _seenTrip = t.tripVersion;
     _seenFocus = t.focusSeq;
+    _seenPin = t.pinSeq;
     _camMarkers = _buildMarkers();
     _lines = _buildLines();
     t.addListener(_onTick);
@@ -100,6 +104,11 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
       _seenFocus = t.focusSeq;
       final f = t.focused;
       if (f != null) _focusOn(f);
+    }
+    if (_seenPin != t.pinSeq) {
+      _seenPin = t.pinSeq;
+      final pn = t.pin;
+      if (pn != null) _focusPin(pn);
     }
     if (_seenPos != t.posSeq) {
       _seenPos = t.posSeq;
@@ -269,9 +278,103 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
     _anim.forward(from: 0);
   }
 
+  // Đưa điểm giới hạn đã lưu vào giữa bản đồ, ghim tạm; 20 giây sau tự bám lại xe
+  void _focusPin(MapPin pn) {
+    if (!_ready) return;
+    _refollow?.cancel();
+    _anim.stop();
+    setState(() {
+      _follow = false;
+      _pinShown = pn;
+    });
+    _lat = pn.lat;
+    _lon = pn.lon;
+    _zoom = 18;
+    _rot = 0;
+    _mc.moveAndRotate(LatLng(_lat, _lon), _zoom, _rot);
+    _refollow = Timer(const Duration(seconds: 20), () {
+      if (mounted) _recenter();
+    });
+    _snack(pn.label);
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 5)));
+  }
+
+  // Thu bản đồ để thấy cả xe và camera gần nhất (cũng là cách kiểm tra camera có trên bản đồ hay chưa)
+  void _showNearestCamera() {
+    final cams = t.mapCameras;
+    if (cams.isEmpty) {
+      _snack('Chưa có camera nào trên bản đồ. Đang cập nhật danh sách…');
+      t.updateCameraList().then((msg) => _snack(msg));
+      return;
+    }
+    final p = t.pos;
+    if (p == null || !_ready) {
+      _snack('Có ${cams.length} camera trên bản đồ. Chưa có vị trí GPS để tìm camera gần nhất.');
+      return;
+    }
+    Camera? best;
+    var bd = double.infinity;
+    for (final c in cams) {
+      final d = distanceM(p.latitude, p.longitude, c.lat, c.lon);
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    if (best == null) return;
+    _refollow?.cancel();
+    _anim.stop();
+    setState(() => _follow = false);
+    final fit = CameraFit.bounds(
+      bounds: LatLngBounds(LatLng(p.latitude, p.longitude), LatLng(best.lat, best.lon)),
+      padding: const EdgeInsets.all(70),
+      maxZoom: 17.5,
+    ).fit(_mc.camera);
+    _lat = fit.center.latitude;
+    _lon = fit.center.longitude;
+    _zoom = fit.zoom;
+    _rot = 0;
+    _mc.moveAndRotate(fit.center, _zoom, _rot);
+    _refollow = Timer(const Duration(seconds: 20), () {
+      if (mounted) _recenter();
+    });
+    final place = (best.place ?? best.name?.replaceFirst('San José • ', '') ?? '').trim();
+    _snack('Camera gần nhất: ${t.units.distance(bd)}'
+        '${place.isEmpty || place == 'San José' ? '' : ' • $place'} (${cams.length} camera trên bản đồ)');
+  }
+
+  bool _isDark(BuildContext context) {
+    switch (t.settings.mapTheme) {
+      case MapTheme.dark:
+        return true;
+      case MapTheme.light:
+        return false;
+      case MapTheme.auto:
+        return MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    }
+  }
+
+  void _cycleTheme() {
+    final st = t.settings;
+    final next = MapTheme.values[(st.mapTheme.index + 1) % MapTheme.values.length];
+    st.update(() => st.mapTheme = next);
+    _snack(next == MapTheme.auto
+        ? 'Bản đồ: tự động theo chế độ sáng/tối của điện thoại'
+        : (next == MapTheme.light ? 'Bản đồ: sáng' : 'Bản đồ: tối'));
+  }
+
   void _recenter() {
     _refollow?.cancel();
-    setState(() => _follow = true);
+    setState(() {
+      _follow = true;
+      _pinShown = null;
+    });
     _followCamera();
   }
 
@@ -306,6 +409,7 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final p = t.pos;
+    final dark = _isDark(context);
     return Stack(
       children: [
         Positioned.fill(
@@ -324,7 +428,12 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
               onMapReady: () {
                 _ready = true;
                 final f = t.focused;
-                if (f != null && DateTime.now().difference(t.focusAt) < const Duration(seconds: 5)) {
+                final pn = t.pin;
+                final now = DateTime.now();
+                if (pn != null && now.difference(t.pinAt) < const Duration(seconds: 5)) {
+                  _seenPin = t.pinSeq;
+                  _focusPin(pn);
+                } else if (f != null && now.difference(t.focusAt) < const Duration(seconds: 5)) {
                   _seenFocus = t.focusSeq;
                   _focusOn(f);
                 } else {
@@ -348,13 +457,27 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
             ),
             children: [
               TileLayer(
+                key: ValueKey(dark),
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.speed_warning',
                 maxNativeZoom: 19,
-                tileBuilder: _darkTile,
+                tileBuilder: dark ? _darkTile : null,
               ),
               PolylineLayer(polylines: _lines),
               MarkerLayer(markers: _camMarkers),
+              if (_pinShown != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: LatLng(_pinShown!.lat, _pinShown!.lon),
+                      width: 48,
+                      height: 48,
+                      rotate: true,
+                      alignment: Alignment.topCenter,
+                      child: const Icon(Icons.place, size: 44, color: Color(0xFFE53935)),
+                    ),
+                  ],
+                ),
               if (p != null) MarkerLayer(markers: [_meMarker(p.latitude, p.longitude)]),
               RichAttributionWidget(
                 alignment: AttributionAlignment.bottomLeft,
@@ -375,6 +498,18 @@ class _MapPanelState extends State<MapPanel> with SingleTickerProviderStateMixin
                   setState(() => _headingUp = !_headingUp);
                   _followCamera();
                 },
+              ),
+              const SizedBox(height: 10),
+              RoundIconButton(
+                icon: Icons.camera_alt,
+                onTap: _showNearestCamera,
+              ),
+              const SizedBox(height: 10),
+              RoundIconButton(
+                icon: t.settings.mapTheme == MapTheme.auto
+                    ? Icons.brightness_auto
+                    : (t.settings.mapTheme == MapTheme.light ? Icons.light_mode : Icons.dark_mode),
+                onTap: _cycleTheme,
               ),
               const SizedBox(height: 10),
               RoundIconButton(

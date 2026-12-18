@@ -3,6 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum SpeedUnit { auto, mph, kmh }
 
+/// Giao diện bản đồ: theo chế độ sáng/tối của điện thoại, luôn sáng, luôn tối.
+enum MapTheme { auto, light, dark }
+
 /// Cài đặt người dùng, lưu bằng SharedPreferences.
 class AppSettings extends ChangeNotifier {
   SpeedUnit unit = SpeedUnit.auto;
@@ -16,6 +19,7 @@ class AppSettings extends ChangeNotifier {
   bool gpsAlert = true;
   bool english = false; // false: tiếng Việt, true: English
   bool showMap = true;
+  MapTheme mapTheme = MapTheme.dark;
   double volume = 1.0;
 
   SharedPreferences? _p;
@@ -35,6 +39,8 @@ class AppSettings extends ChangeNotifier {
       gpsAlert = p.getBool('gpsAlert') ?? gpsAlert;
       english = p.getBool('english') ?? english;
       showMap = p.getBool('showMap') ?? showMap;
+      final mt = p.getInt('mapTheme') ?? MapTheme.dark.index;
+      mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
     } catch (_) {
       // dùng giá trị mặc định
@@ -62,6 +68,7 @@ class AppSettings extends ChangeNotifier {
       await p.setBool('gpsAlert', gpsAlert);
       await p.setBool('english', english);
       await p.setBool('showMap', showMap);
+      await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
     } catch (_) {}
   }

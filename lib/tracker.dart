@@ -55,6 +55,11 @@ class Tracker extends ChangeNotifier {
   List<Camera> newCameras = const [];
   int noticeSeq = 0;
 
+  // điểm giới hạn đã lưu được chọn để xem trên bản đồ
+  MapPin? pin;
+  int pinSeq = 0;
+  DateTime pinAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   // camera được chọn từ danh sách để xem trên bản đồ
   Camera? focused;
   int focusSeq = 0;
@@ -601,6 +606,31 @@ class Tracker extends ChangeNotifier {
   Future<void> removeUserCamera(String id) async {
     await camRepo.removeUser(id);
     await _refreshCamerasNow();
+  }
+
+  /// Mở bản đồ và ghim một điểm (vd. điểm giới hạn đã lưu) vào giữa màn hình.
+  void focusPoint(double lat, double lon, String label) {
+    if (!settings.showMap) settings.update(() => settings.showMap = true);
+    pin = MapPin(lat, lon, label);
+    pinSeq++;
+    pinAt = DateTime.now();
+    notifyListeners();
+  }
+
+  /// Chạm vào biển giới hạn: hỏi lại giới hạn ngay tại vị trí hiện tại (bỏ qua chu kỳ chờ và kho đã lưu).
+  void retryLimit() {
+    final p = pos;
+    if (p == null || _limitBusy) return;
+    limitRepo.tomtom.resetBlock();
+    limitRepo.tomtomError = null;
+    _limitBusy = true;
+    _limitPos = p;
+    _limitAt = DateTime.now();
+    _limitHeading = _lastMps > 3 ? heading : null;
+    limitLookup = LimitLookup.loading;
+    limitError = null;
+    notifyListeners();
+    _refreshLimit(p, _lastMps);
   }
 
   /// Mở bản đồ và đưa camera này vào giữa màn hình.

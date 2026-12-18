@@ -12,13 +12,22 @@ class StoredLimit {
   final SpeedLimit? limit;
 }
 
-class _Item {
-  _Item(this.lat, this.lon, this.hb, this.limit, this.at);
+/// Một điểm giới hạn đã lưu trong máy.
+class StoredPoint {
+  StoredPoint(this.lat, this.lon, this.hb, this.limit, this.at);
   final double lat;
   final double lon;
   final int hb; // hướng chạy theo 8 phần (0 = bắc, 2 = đông...), -1 = không rõ
-  final SpeedLimit? limit;
+  final SpeedLimit? limit; // null = đã hỏi, đoạn này không có dữ liệu giới hạn
   final int at; // ms
+
+  DateTime get savedAt => DateTime.fromMillisecondsSinceEpoch(at);
+
+  /// Hướng chạy dạng chữ: "Bắc", "Đông Bắc"...
+  String get headingText {
+    const names = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc'];
+    return hb < 0 ? '' : names[hb % 8];
+  }
 }
 
 /// Kho giới hạn tốc độ lưu lâu dài trong máy (SharedPreferences), tra theo vị trí + hướng chạy.
@@ -32,19 +41,48 @@ class LimitStore {
   static const _ttlNone = Duration(days: 2);
   static const _cell = 3000.0; // ô lưới ~37 m
 
-  final Map<String, List<_Item>> _grid = {};
+  final Map<String, List<StoredPoint>> _grid = {};
   int _count = 0;
   bool _dirty = false;
   Timer? _timer;
 
   int get count => _count;
 
+  /// Mọi điểm còn hạn (chưa sắp xếp).
+  List<StoredPoint> points() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return [
+      for (final l in _grid.values)
+        for (final i in l)
+          if (!_expired(i, now)) i,
+    ];
+  }
+
+  void remove(StoredPoint p) {
+    final k = _cellKey((p.lat * _cell).floor(), (p.lon * _cell).floor());
+    final list = _grid[k];
+    if (list == null) return;
+    final before = list.length;
+    list.removeWhere((i) => identical(i, p));
+    _count -= before - list.length;
+    if (list.isEmpty) _grid.remove(k);
+    _dirty = true;
+    _timer ??= Timer(const Duration(seconds: 20), flush);
+  }
+
+  Future<void> clear() async {
+    _grid.clear();
+    _count = 0;
+    _dirty = true;
+    await flush();
+  }
+
   static int headingBucket(double? heading) =>
       heading == null ? -1 : ((heading / 45).round() % 8 + 8) % 8;
 
   static String _cellKey(int a, int b) => '$a,$b';
 
-  bool _expired(_Item i, int now) =>
+  bool _expired(StoredPoint i, int now) =>
       now - i.at > (i.limit == null ? _ttlNone : _ttlData).inMilliseconds;
 
   static bool _hbMatch(int a, int b) {
@@ -63,7 +101,7 @@ class LimitStore {
         final l = e as List;
         // [lat, lon, hb, value, mph(0/1), estimated(0/1), nguồn(0 OSM / 1 TomTom), at(ms), none(0/1)]
         final none = (l[8] as num) == 1;
-        final item = _Item(
+        final item = StoredPoint(
           (l[0] as num).toDouble(),
           (l[1] as num).toDouble(),
           (l[2] as num).toInt(),
@@ -83,7 +121,7 @@ class LimitStore {
     } catch (_) {}
   }
 
-  void _add(_Item i) {
+  void _add(StoredPoint i) {
     final k = _cellKey((i.lat * _cell).floor(), (i.lon * _cell).floor());
     (_grid[k] ??= []).add(i);
     _count++;
@@ -95,7 +133,7 @@ class LimitStore {
     final now = DateTime.now().millisecondsSinceEpoch;
     final ca = (lat * _cell).floor();
     final cb = (lon * _cell).floor();
-    _Item? best;
+    StoredPoint? best;
     var bd = radiusM;
     for (var da = -1; da <= 1; da++) {
       for (var db = -1; db <= 1; db++) {
@@ -132,7 +170,7 @@ class LimitStore {
         if (list.isEmpty) _grid.remove(k);
       }
     }
-    _add(_Item(lat, lon, hb, limit, DateTime.now().millisecondsSinceEpoch));
+    _add(StoredPoint(lat, lon, hb, limit, DateTime.now().millisecondsSinceEpoch));
     if (_count > _max) _trim();
     _dirty = true;
     _timer ??= Timer(const Duration(seconds: 20), flush);

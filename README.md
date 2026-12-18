@@ -47,6 +47,16 @@ dòng để xem trên bản đồ. Trên bản đồ, camera là các chấm cam
 - **Thêm camera tại vị trí hiện tại** (biểu tượng dấu +) cho camera chưa có trong danh sách.
 - Gần camera: thẻ camera hiện tên đường / ghi chú và app đọc "Phía trước … có camera …, tại <đường>".
 
+## Bản đồ, hành trình, biển giới hạn
+- **Bản đồ sáng / tối**: Cài đặt → Bản đồ (Tự động theo điện thoại / Sáng / Tối), hoặc nút mặt trời / mặt trăng ngay trên bản đồ.
+- **Nút camera trên bản đồ** (biểu tượng máy ảnh): thu bản đồ để thấy cả bạn và camera gần nhất, báo khoảng cách và số camera
+  đang có trên bản đồ (nếu chưa có thì tự cập nhật danh sách).
+- **Hành trình** không còn chiếm màn hình chính: bấm biểu tượng tuyến đường cạnh biểu tượng camera để mở bảng Bắt đầu / Dừng /
+  Đặt lại; vuốt xuống hoặc bấm × để ẩn (hành trình vẫn chạy, biểu tượng sáng lên khi đang ghi).
+- **Chạm vào biển giới hạn tốc độ** để hỏi lại giới hạn ngay (dùng khi báo lỗi cập nhật, hoặc muốn làm mới).
+- **Điểm giới hạn đã lưu**: Cài đặt → Nguồn giới hạn tốc độ → "Điểm giới hạn đã lưu": danh sách theo khoảng cách, lọc, bấm để xem
+  trên bản đồ, xoá từng điểm hoặc xoá tất cả.
+
 ## Giới hạn tốc độ: hỏi trước, lưu lâu dài
 - Khi chạy, app hỏi trước giới hạn ở **100, 200, 300, 400, 500 m phía trước** theo hướng xe (chỉ TomTom) và **lưu vào máy**
   (tối đa 3.000 điểm, nhớ 30 ngày). Xe tới nơi thì giới hạn mới hiện ngay, không chờ mạng.
