@@ -87,6 +87,15 @@ class TomTomSpeedLimit {
   /// Bỏ chặn tạm thời (sau lỗi 429 / 401) để người dùng thử lại thủ công. Không vượt được hạn mức ngày.
   void resetBlock() => _blockedUntil = null;
 
+  /// Hệ số "giãn nhịp" theo mức đã dùng trong ngày: dùng càng nhiều thì app hỏi càng thưa,
+  /// để hạn mức (2.500/ngày) không cạn giữa buổi. Nhân vào khoảng cách giữa hai lần hỏi.
+  double get pace {
+    if (usedToday < 700) return 1.0;
+    if (usedToday < 1400) return 1.6;
+    if (usedToday < 2000) return 2.5;
+    return 4.0;
+  }
+
   bool get available =>
       enabled &&
       usedToday < dailyCap &&

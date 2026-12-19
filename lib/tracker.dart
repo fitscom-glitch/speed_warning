@@ -370,8 +370,9 @@ class Tracker extends ChangeNotifier {
 
   // ---------------------------------------------------------------- Tốc độ tối đa
 
-  // Hỏi lại giới hạn tốc độ thường xuyên để bắt kịp biển báo mới, nhưng vẫn tiết kiệm hạn mức TomTom
-  // (miễn phí 2.500 yêu cầu/ngày): mỗi ~3 giây hoặc ~35 m, nhanh hơn khi vừa rẽ sang đường khác.
+  // Hỏi lại giới hạn tốc độ để bắt kịp biển báo mới, nhưng tiết kiệm hạn mức TomTom (miễn phí 2.500 yêu cầu/ngày):
+  // mỗi ~80 m (hoặc ~5 giây đường đi), nhanh hơn khi vừa rẽ sang đường khác; dùng càng nhiều trong ngày thì
+  // càng thưa (xem TomTomSpeedLimit.pace). Việc báo trước biển mới do "hỏi trước phía trước xe" đảm nhiệm.
   // Đứng yên thì không hỏi lại; chưa có dữ liệu thì thử lại sau 4 giây, đã có thì làm mới sau 2 phút.
   void _maybeRefreshLimit(Position p, double mps) {
     final now = DateTime.now();
@@ -385,7 +386,8 @@ class Tracker extends ChangeNotifier {
     // lần hỏi trước treo quá 20 giây thì coi như hỏng, cho phép hỏi lại
     if (_limitBusy && now.difference(_limitBusySince) < const Duration(seconds: 20)) return;
     final since = now.difference(_limitAt);
-    if (since < const Duration(milliseconds: 1500)) return;
+    final pace = limitRepo.tomtom.available ? limitRepo.tomtom.pace : 1.0;
+    if (since < const Duration(milliseconds: 3000)) return;
     // đang dùng giới hạn đã lưu cho đúng vị trí này: không cần hỏi mạng, chỉ kiểm tra lại mỗi 90 giây
     if (now.difference(_storedHitAt) < const Duration(seconds: 3) && since < const Duration(seconds: 90)) {
       return;
@@ -394,7 +396,7 @@ class Tracker extends ChangeNotifier {
         ? double.infinity
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
     final turned = (_limitHeading != null && mps > 3) ? angleDiffDeg(heading, _limitHeading!) : 0.0;
-    final needMove = math.max(35.0, mps * 3);
+    final needMove = math.max(80.0, mps * 5) * pace;
     final due = moved >= needMove || (turned > 35 && moved >= 10) || starting;
     if (!due) {
       // Đứng yên: không hỏi dồn dập (trước đây cứ 4 giây một lần khi chưa có giới hạn, làm cạn hạn mức TomTom
@@ -444,17 +446,18 @@ class Tracker extends ChangeNotifier {
     _applyLimit(l);
   }
 
-  /// Hỏi trước giới hạn ở 100, 200, 300, 400, 500 m phía trước theo hướng chạy và lưu lại.
+  /// Hỏi trước giới hạn ở 100, 200, 300 m phía trước theo hướng chạy và lưu lại.
   /// Mỗi lần chỉ hỏi một điểm chưa có trong kho; đi hết mỗi 100 m thì thêm một điểm mới (rẻ hơn hỏi liên tục).
+  /// Bước hỏi giãn ra khi đã dùng nhiều lượt trong ngày, và ngừng hẳn khi gần hết hạn mức.
   /// Rẽ sang hướng khác (>20°) thì lập lại kế hoạch từ vị trí hiện tại, hỏi điểm gần trước.
   void _maybePrefetch(Position p, double mps) {
-    if (!limitRepo.canPrefetch || _prefetchBusy || _limitBusy) return;
+    if (!settings.prefetchAhead || !limitRepo.canPrefetch || _prefetchBusy || _limitBusy) return;
     if (mps < 4 || limitLookup == LimitLookup.loading) return;
     final now = DateTime.now();
     if (now.isBefore(_prefetchPause) || now.difference(_prefetchAt) < const Duration(milliseconds: 800)) {
       return;
     }
-    if (!_planActive || angleDiffDeg(heading, _planHeading) > 20) {
+    if (!_planActive || angleDiffDeg(heading, _planHeading) > 35) {
       _planActive = true;
       _planLat = p.latitude;
       _planLon = p.longitude;
@@ -465,10 +468,12 @@ class Tracker extends ChangeNotifier {
       _planActive = false; // lệch quá xa kế hoạch cũ (vd. GPS nhảy): lập lại ở lần sau
       return;
     }
-    final kFrom = (along / 100).floor() + 1;
-    final kTo = ((along + 500) / 100).floor();
+    // bước 100 m, nhìn trước 300 m; càng dùng nhiều trong ngày thì bước càng dài (nhìn trước càng ít điểm)
+    final step = 100.0 * limitRepo.tomtom.pace;
+    final kFrom = (along / step).floor() + 1;
+    final kTo = ((along + 300) / step).floor();
     for (var k = kFrom; k <= kTo; k++) {
-      final d = k * 100.0;
+      final d = k * step;
       if (d - along < 40) continue; // sắp tới nơi, không cần hỏi trước nữa
       final pt = _project(_planLat, _planLon, _planHeading, d);
       if (limitRepo.store.lookup(pt[0], pt[1], _planHeading, radiusM: 25) != null) continue;

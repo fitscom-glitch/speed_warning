@@ -148,6 +148,13 @@ class _SettingsBody extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             _TomTomKeyField(key: const ValueKey('tomtom-key-field'), tracker: tracker),
+            _switch(
+              'Hỏi trước giới hạn phía trước xe',
+              s.prefetchAhead,
+              (v) => s.prefetchAhead = v,
+              s,
+              subtitle: 'Hiện biển mới ngay khi tới nơi nhưng tốn thêm lượt TomTom. Tắt để tiết kiệm hạn mức.',
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Align(

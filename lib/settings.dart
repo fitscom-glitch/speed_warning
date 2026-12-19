@@ -19,6 +19,9 @@ class AppSettings extends ChangeNotifier {
   bool gpsAlert = true;
   bool english = false; // false: tiếng Việt, true: English
   bool showMap = true;
+
+  /// Hỏi trước giới hạn tốc độ ở 100–300 m phía trước xe (hiện biển mới ngay, nhưng tốn thêm lượt TomTom).
+  bool prefetchAhead = true;
   MapTheme mapTheme = MapTheme.dark;
   double volume = 1.0;
 
@@ -42,6 +45,7 @@ class AppSettings extends ChangeNotifier {
       gpsAlert = p.getBool('gpsAlert') ?? gpsAlert;
       english = p.getBool('english') ?? english;
       showMap = p.getBool('showMap') ?? showMap;
+      prefetchAhead = p.getBool('prefetchAhead') ?? prefetchAhead;
       final mt = p.getInt('mapTheme') ?? MapTheme.dark.index;
       mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
@@ -72,6 +76,7 @@ class AppSettings extends ChangeNotifier {
       await p.setBool('gpsAlert', gpsAlert);
       await p.setBool('english', english);
       await p.setBool('showMap', showMap);
+      await p.setBool('prefetchAhead', prefetchAhead);
       await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
       await p.setString('tomtomKey', tomtomKey);

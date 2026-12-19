@@ -33,7 +33,7 @@ class SpeedLimitRepository {
   }
 
   /// Hỏi trước chỉ dùng TomTom (Overpass quá nặng để hỏi hàng loạt).
-  bool get canPrefetch => tomtom.available;
+  bool get canPrefetch => tomtom.available && tomtom.usedToday < 2000; // gần hết hạn mức thì ngừng hỏi trước
 
   static const _roads =
       '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?\$';
