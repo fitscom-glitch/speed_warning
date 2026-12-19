@@ -39,15 +39,27 @@ class SpeedLimitRepository {
       '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?\$';
 
   /// Hỏi mạng giới hạn tại điểm này và ghi vào kho.
-  Future<SpeedLimit?> fetch(double lat, double lon, {double? heading, double purgeM = 40}) async {
+  ///
+  /// [osmFallback] = false (đang đứng yên / đi rất chậm, vd. trong bãi đậu xe): nếu TomTom trả lời được mà không có
+  /// giới hạn thì không hỏi thêm OpenStreetMap (Overpass), tránh gọi dồn dập. Khi TomTom không dùng được hoặc lỗi
+  /// thì luôn dùng OSM vì đó là nguồn duy nhất.
+  Future<SpeedLimit?> fetch(
+    double lat,
+    double lon, {
+    double? heading,
+    double purgeM = 40,
+    bool osmFallback = true,
+  }) async {
     SpeedLimit? result;
     double? snapLat, snapLon;
     String? street;
     String? tomErr;
+    var tomOk = false;
     if (tomtom.available) {
       try {
         final h = await tomtom.fetch(lat, lon, heading: heading);
         tomtomError = null;
+        tomOk = true;
         result = h.limit;
         snapLat = h.lat;
         snapLon = h.lon;
@@ -58,7 +70,7 @@ class SpeedLimitRepository {
       }
     }
 
-    if (result == null) {
+    if (result == null && (osmFallback || !tomOk)) {
       try {
         final o = await _fetchOsm(lat, lon);
         result = o?.limit;
@@ -110,7 +122,7 @@ class SpeedLimitRepository {
   Future<_OsmFix?> _fetchOsm(double lat, double lon) async {
     final q = '[out:json][timeout:8];'
         'way(around:40,$lat,$lon)[highway~"$_roads"];out tags geom;';
-    final elements = await overpassElements(q);
+    final elements = await overpassElements(q, maxTries: 2, timeout: const Duration(seconds: 4));
 
     Map? bestTags;
     List<double>? bestPt;

@@ -71,6 +71,16 @@ và lưu kèm trong máy nên hiện ngay ở đoạn đường đã đi qua). B
 - **Điểm giới hạn đã lưu**: Cài đặt → Nguồn giới hạn tốc độ → "Điểm giới hạn đã lưu": danh sách theo khoảng cách, lọc, bấm để xem
   trên bản đồ, xoá từng điểm hoặc xoá tất cả.
 
+## Tiết kiệm lượt gọi khi đứng yên
+- Đứng yên (vd. trong bãi đậu xe) thì app **không hỏi dồn**: chỉ hỏi một lần rồi 5–10 phút mới hỏi lại; vừa bắt đầu chạy là hỏi ngay.
+  Đứng yên hoặc đi rất chậm mà TomTom đã trả lời (dù không có giới hạn) thì không gọi thêm OpenStreetMap.
+- Chạm biển giới hạn: bỏ chặn tạm thời của TomTom và các máy chủ Overpass rồi hỏi lại ngay; lần hỏi treo quá 15 giây tự bị thay.
+
+## Chẩn đoán giới hạn tốc độ
+Cài đặt → "Chẩn đoán giới hạn tốc độ": hiện vị trí / tốc độ, app có đang hỏi không, kết quả và thời gian lần hỏi gần nhất, kho lưu, tình trạng
+TomTom (còn dùng được không, đã dùng bao nhiêu lượt, bị chặn đến mấy giờ) và từng máy chủ Overpass. Mỗi lần hỏi giới hạn tối đa 10 giây
+(Overpass thử tối đa 2 máy chủ, mỗi máy 4 giây). Khi giới hạn không cập nhật, chụp màn hình này gửi đi để tìm nguyên nhân.
+
 ## Giới hạn tốc độ: hỏi trước, lưu lâu dài
 - Khi chạy, app hỏi trước giới hạn ở **100, 200, 300, 400, 500 m phía trước** theo hướng xe (chỉ TomTom) và **lưu vào máy**
   (tối đa 3.000 điểm, nhớ 30 ngày). Xe tới nơi thì giới hạn mới hiện ngay, không chờ mạng.

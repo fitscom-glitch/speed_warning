@@ -8,6 +8,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'alert_manager.dart';
 import 'data/camera_repo.dart';
 import 'data/sanjose_cameras.dart';
+import 'config.dart';
+import 'data/overpass.dart' show overpassReset, overpassStatus;
+import 'data/tomtom.dart' show TomTomSpeedLimit;
 import 'data/speed_limit_repo.dart';
 import 'geo.dart';
 import 'models.dart';
@@ -126,6 +129,16 @@ class Tracker extends ChangeNotifier {
   Position? _limitPos;
   DateTime _limitAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _limitBusy = false;
+  DateTime _limitBusySince = DateTime.fromMillisecondsSinceEpoch(0);
+  int _limitGen = 0; // số thứ tự lần hỏi: kết quả của lần hỏi cũ bị bỏ khi đã có lần hỏi mới hơn
+  bool _wasStopped = true;
+
+  // chẩn đoán giới hạn tốc độ (màn hình Cài đặt → Chẩn đoán giới hạn)
+  DateTime? _dgAt;
+  int _dgMs = 0;
+  String _dgResult = '-';
+  int _dgOk = 0;
+  int _dgFail = 0;
   double? _limitHeading;
   String? street; // tên đường đang đi
   DateTime _storedHitAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -347,8 +360,16 @@ class Tracker extends ChangeNotifier {
   // (miễn phí 2.500 yêu cầu/ngày): mỗi ~3 giây hoặc ~35 m, nhanh hơn khi vừa rẽ sang đường khác.
   // Đứng yên thì không hỏi lại; chưa có dữ liệu thì thử lại sau 4 giây, đã có thì làm mới sau 2 phút.
   void _maybeRefreshLimit(Position p, double mps) {
-    if (_limitBusy) return;
     final now = DateTime.now();
+    // vừa từ đứng yên (vd. bãi đậu xe) chuyển sang chạy: hỏi ngay
+    final starting = _wasStopped && mps > 2.5;
+    if (mps < 1.0) {
+      _wasStopped = true;
+    } else if (mps > 2.5) {
+      _wasStopped = false;
+    }
+    // lần hỏi trước treo quá 20 giây thì coi như hỏng, cho phép hỏi lại
+    if (_limitBusy && now.difference(_limitBusySince) < const Duration(seconds: 20)) return;
     final since = now.difference(_limitAt);
     if (since < const Duration(milliseconds: 1500)) return;
     // đang dùng giới hạn đã lưu cho đúng vị trí này: không cần hỏi mạng, chỉ kiểm tra lại mỗi 90 giây
@@ -360,12 +381,20 @@ class Tracker extends ChangeNotifier {
         : distanceM(_limitPos!.latitude, _limitPos!.longitude, p.latitude, p.longitude);
     final turned = (_limitHeading != null && mps > 3) ? angleDiffDeg(heading, _limitHeading!) : 0.0;
     final needMove = math.max(35.0, mps * 3);
-    final due = moved >= needMove || (turned > 35 && moved >= 10);
+    final due = moved >= needMove || (turned > 35 && moved >= 10) || starting;
     if (!due) {
-      final retry = limit != null ? const Duration(minutes: 2) : const Duration(seconds: 4);
+      // Đứng yên: không hỏi dồn dập (trước đây cứ 4 giây một lần khi chưa có giới hạn, làm cạn hạn mức TomTom
+      // và bị Overpass chặn). Đang chạy mà chưa có giới hạn: thử lại mỗi 8 giây.
+      final Duration retry;
+      if (mps < 1.5) {
+        retry = limit != null ? const Duration(minutes: 10) : const Duration(minutes: 5);
+      } else {
+        retry = limit != null ? const Duration(minutes: 2) : const Duration(seconds: 8);
+      }
       if (since < retry) return;
     }
     _limitBusy = true;
+    _limitBusySince = now;
     _limitPos = p;
     _limitAt = now;
     _limitHeading = mps > 3 ? heading : null;
@@ -440,28 +469,45 @@ class Tracker extends ChangeNotifier {
     }
   }
 
-  Future<void> _refreshLimit(Position p, double mps) async {
+  Future<void> _refreshLimit(Position p, double mps, {bool manual = false}) async {
+    final gen = ++_limitGen;
     if (limit == null) {
       limitLookup = LimitLookup.loading;
       notifyListeners();
     }
+    final t0 = DateTime.now();
     try {
       final pt = _lookupPoint(p, mps);
-      final l = await limitRepo.fetch(
-        pt[0],
-        pt[1],
-        heading: mps > 2 ? heading : null,
-      );
+      final l = await limitRepo
+          .fetch(
+            pt[0],
+            pt[1],
+            heading: mps > 2 ? heading : null,
+            // đứng yên / đi rất chậm: không dồn hỏi OpenStreetMap khi TomTom đã trả lời (trừ khi người dùng bấm thử lại)
+            osmFallback: manual || mps > 2.5,
+          )
+          // tối đa 10 giây một lần hỏi, để không giữ app chờ quá lâu khi mạng / máy chủ chậm
+          .timeout(const Duration(seconds: 10), onTimeout: () => throw Exception('hết thời gian chờ (10 giây)'));
+      _dgAt = DateTime.now();
+      _dgMs = _dgAt!.difference(t0).inMilliseconds;
+      _dgOk++;
+      _dgResult = l == null ? 'không có giới hạn cho đoạn này' : '${l.value} ${l.mph ? "mph" : "km/h"} (${l.source})';
+      if (gen != _limitGen) return; // đã có lần hỏi mới hơn
       limitLookup = l == null ? LimitLookup.none : LimitLookup.ok;
       limitError = null;
       street = limitRepo.lastStreet;
       _applyLimit(l);
     } catch (e) {
+      _dgAt = DateTime.now();
+      _dgMs = _dgAt!.difference(t0).inMilliseconds;
+      _dgFail++;
+      _dgResult = 'LỖI';
+      if (gen != _limitGen) return;
       // lỗi mạng / máy chủ: giữ giá trị cũ, báo lỗi lên màn hình, thử lại sau
       limitLookup = LimitLookup.error;
       limitError = e.toString().replaceFirst('Exception: ', '');
     } finally {
-      _limitBusy = false;
+      if (gen == _limitGen) _limitBusy = false;
       notifyListeners();
     }
   }
@@ -644,17 +690,64 @@ class Tracker extends ChangeNotifier {
   /// Chạm vào biển giới hạn: hỏi lại giới hạn ngay tại vị trí hiện tại (bỏ qua chu kỳ chờ và kho đã lưu).
   void retryLimit() {
     final p = pos;
-    if (p == null || _limitBusy) return;
+    if (p == null) return;
+    final now = DateTime.now();
+    // đang có lần hỏi chạy dưới 15 giây thì chờ; treo lâu hơn thì cho hỏi lại (lần mới thay lần cũ)
+    if (_limitBusy && now.difference(_limitBusySince) < const Duration(seconds: 15)) return;
     limitRepo.tomtom.resetBlock();
     limitRepo.tomtomError = null;
+    overpassReset();
     _limitBusy = true;
+    _limitBusySince = now;
     _limitPos = p;
-    _limitAt = DateTime.now();
+    _limitAt = now;
     _limitHeading = _lastMps > 3 ? heading : null;
     limitLookup = LimitLookup.loading;
     limitError = null;
     notifyListeners();
-    _refreshLimit(p, _lastMps);
+    _refreshLimit(p, _lastMps, manual: true);
+  }
+
+  /// Văn bản chẩn đoán việc cập nhật giới hạn tốc độ (hiện trong Cài đặt, có thể sao chép gửi đi).
+  String limitDiagnostics() {
+    String hms(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}';
+    final now = DateTime.now();
+    final p = pos;
+    final tt = limitRepo.tomtom;
+    final b = StringBuffer();
+    b.writeln('Phiên bản $kAppVersion (build $kAppBuild)');
+    b.writeln('Bây giờ: ${hms(now)}');
+    if (p == null) {
+      b.writeln('Vị trí: chưa có GPS');
+    } else {
+      b.writeln('Vị trí: ${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)} (±${p.accuracy.round()} m)');
+      b.writeln('Tốc độ: ${_lastMps.toStringAsFixed(1)} m/s, hướng ${heading.round()}°');
+    }
+    b.writeln('Giới hạn đang hiện: ${limit == null ? "--" : "${limit!.value} ${limit!.mph ? "mph" : "km/h"} (${limit!.source})"}');
+    b.writeln('Tên đường: ${street ?? "-"}');
+    b.writeln('Trạng thái: ${limitLookup.name}${limitError != null ? " • $limitError" : ""}');
+    b.writeln(_limitBusy
+        ? 'Đang hỏi: CÓ (đã ${now.difference(_limitBusySince).inSeconds} giây)'
+        : 'Đang hỏi: không');
+    b.writeln('Lần hỏi gần nhất: ${_limitPos == null ? "-" : hms(_limitAt)} (cách đây ${now.difference(_limitAt).inSeconds} giây)');
+    b.writeln('Kết quả lần gần nhất: ${_dgAt == null ? "-" : "${hms(_dgAt!)}, mất $_dgMs ms, $_dgResult"}');
+    b.writeln('Số lần hỏi trong phiên này: thành công $_dgOk, lỗi $_dgFail');
+    b.writeln('Kho lưu: ${limitRepo.store.count} điểm');
+    if (p != null) {
+      final hit = limitRepo.store.lookup(p.latitude, p.longitude, _lastMps > 2 ? heading : null);
+      b.writeln('Điểm đã lưu tại vị trí này: ${hit == null ? "không có" : (hit.limit == null ? "có, không có giới hạn" : "có, ${hit.limit!.value} ${hit.limit!.mph ? "mph" : "km/h"}")}');
+    }
+    b.writeln('Hỏi trước phía trước: ${limitRepo.canPrefetch ? "bật" : "tắt (TomTom không dùng được)"}${_prefetchBusy ? ", đang hỏi" : ""}');
+    b.writeln('TomTom: ${tt.enabled ? "có key" : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
+        'đã dùng ${tt.usedToday}/${TomTomSpeedLimit.dailyCap} hôm nay'
+        '${tt.blockedUntil != null && tt.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(tt.blockedUntil!)}" : ""}');
+    if (limitRepo.tomtomError != null) b.writeln('Lỗi TomTom gần nhất: ${limitRepo.tomtomError}');
+    b.writeln('Overpass (OpenStreetMap):');
+    for (final line in overpassStatus()) {
+      b.writeln('  $line');
+    }
+    return b.toString();
   }
 
   /// Mở bản đồ và đưa camera này vào giữa màn hình.

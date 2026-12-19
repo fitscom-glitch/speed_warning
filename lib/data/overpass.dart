@@ -54,22 +54,32 @@ Map<String, dynamic> _decode(String s) => jsonDecode(s) as Map<String, dynamic>;
 /// - Phản hồi không phải JSON (trang HTML báo bận/chặn) hoặc JSON có `remark` lỗi bị coi là thất bại,
 ///   app chuyển sang máy chủ kế tiếp thay vì văng FormatException.
 /// - Nếu tất cả đều lỗi, ném Exception gom lý do của từng máy chủ.
-Future<List<dynamic>> overpassElements(String query) {
+///
+/// [maxTries] / [timeout]: số máy chủ thử tối đa và thời gian chờ mỗi máy chủ (truy vấn giới hạn tốc độ dùng
+/// giá trị nhỏ để không giữ app chờ quá lâu).
+Future<List<dynamic>> overpassElements(
+  String query, {
+  int maxTries = 4,
+  Duration timeout = const Duration(seconds: 6),
+}) {
   final running = _inflight[query];
   if (running != null) return running;
-  final f = _run(query).whenComplete(() => _inflight.remove(query));
+  final f = _run(query, maxTries, timeout).whenComplete(() => _inflight.remove(query));
   _inflight[query] = f;
   return f;
 }
 
-Future<List<dynamic>> _run(String query) async {
+Future<List<dynamic>> _run(String query, int maxTries, Duration timeout) async {
   final up = _endpoints.where((e) => e.isUp).toList();
   final down = _endpoints.where((e) => !e.isUp).toList()
     ..sort((a, b) => a.downUntil!.compareTo(b.downUntil!));
   final order = [...up, ...down];
 
   final errors = <String>[];
+  var tries = 0;
   for (final ep in order) {
+    if (tries >= maxTries) break;
+    tries++;
     try {
       final res = await _client
           .post(
@@ -77,7 +87,7 @@ Future<List<dynamic>> _run(String query) async {
             headers: {'User-Agent': 'SpeedWarning/1.2 (Flutter app)'},
             body: {'data': query},
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(timeout);
 
       if (res.statusCode != 200) {
         final ra = int.tryParse(res.headers['retry-after'] ?? '');
@@ -114,4 +124,26 @@ Future<List<dynamic>> _run(String query) async {
     }
   }
   throw Exception(errors.join(' | '));
+}
+
+
+/// Bỏ trạng thái "tạm nghỉ" của mọi máy chủ Overpass và các truy vấn đang chờ (khi người dùng chủ động thử lại).
+void overpassReset() {
+  for (final e in _endpoints) {
+    e.fails = 0;
+    e.downUntil = null;
+  }
+  _inflight.clear();
+}
+
+
+/// Trạng thái từng máy chủ Overpass (để chẩn đoán).
+List<String> overpassStatus() {
+  final now = DateTime.now();
+  return [
+    for (final e in _endpoints)
+      e.isUp
+          ? '${e.host}: hoạt động${e.fails > 0 ? " (lỗi ${e.fails} lần trước đó)" : ""}'
+          : '${e.host}: tạm nghỉ còn ${e.downUntil!.difference(now).inSeconds}s (lỗi ${e.fails} lần liên tiếp)',
+  ];
 }

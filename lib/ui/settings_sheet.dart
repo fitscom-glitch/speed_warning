@@ -4,6 +4,7 @@ import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
+import 'limit_diag_screen.dart';
 import 'limit_points_screen.dart';
 import 'theme.dart';
 
@@ -157,6 +158,23 @@ class _SettingsBody extends StatelessWidget {
                   },
                   icon: const Icon(Icons.pin_drop_outlined),
                   label: Text('Điểm giới hạn đã lưu (${tracker.limitRepo.store.count})'),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(MaterialPageRoute<void>(
+                      builder: (_) => LimitDiagScreen(tracker: tracker),
+                    ));
+                  },
+                  icon: const Icon(Icons.bug_report_outlined),
+                  label: const Text('Chẩn đoán giới hạn tốc độ'),
                 ),
               ),
             ),
