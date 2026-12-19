@@ -8,7 +8,8 @@ import '../models.dart';
 
 /// Kết quả một lần hỏi TomTom: giới hạn (null = đoạn đường không có dữ liệu) và vị trí điểm trên đường mà TomTom khớp được.
 class TomTomHit {
-  const TomTomHit(this.limit, this.lat, this.lon);
+  const TomTomHit(this.limit, this.lat, this.lon, [this.street]);
+  final String? street; // tên đường (vd. "Saratoga Avenue", "Junipero Serra Freeway (I-280)")
   final SpeedLimit? limit;
   final double? lat;
   final double? lon;
@@ -103,7 +104,19 @@ class TomTomSpeedLimit {
       snapLat = double.tryParse(pos[0].trim());
       snapLon = double.tryParse(pos[1].trim());
     }
-    return TomTomHit(_parse(address?['speedLimit']?.toString()), snapLat, snapLon);
+    return TomTomHit(_parse(address?['speedLimit']?.toString()), snapLat, snapLon, _street(address));
+  }
+
+  static String? _street(Map? a) {
+    if (a == null) return null;
+    var s = (a['streetName'] ?? a['street'])?.toString().trim();
+    if (s != null && s.isEmpty) s = null;
+    final rn = a['routeNumbers'];
+    if (rn is List && rn.isNotEmpty) {
+      final r = rn.first.toString().trim();
+      if (r.isNotEmpty && (s == null || !s.contains(r))) s = s == null ? r : '$s ($r)';
+    }
+    return s;
   }
 
   /// "55.00MPH" -> 55 mph ; "50.00KPH" -> 50 km/h

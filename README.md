@@ -37,6 +37,15 @@ Lưu ý: key nằm trong file APK nên đừng chia sẻ APK công khai.
 App hỏi lại giới hạn mỗi ~3 giây hoặc ~35 m (nhanh hơn khi vừa rẽ), tra cứu hơi lệch về phía trước để bù độ trễ, nhớ kết quả 30 phút theo từng đoạn đường,
 đếm số yêu cầu mỗi ngày và dừng ở 2.400 (xem trong Cài đặt).
 
+## Camera offline (có toạ độ)
+- `assets/cameras_sanjose_list.json` là danh sách camera San José **có sẵn toạ độ** (33 camera tốc độ + 4 camera đèn đỏ, từ 2 file
+  CSV trong `data_source/`). Danh sách nằm trong app nên **dấu camera hiện trên bản đồ ngay khi mở app, không cần mạng, không cần GPS**,
+  và cảnh báo hoạt động cả khi mất mạng.
+- Ưu tiên: dữ liệu chính thức online (nếu tải được) → dùng toạ độ chính thức và bổ sung tên đường từ danh sách; không tải được thì
+  dùng danh sách offline. Camera chính thức, camera OSM đã tải, camera tự thêm đều được lưu trong máy để hiện offline.
+- **Thêm danh sách thủ công**: Danh sách camera → "Thêm danh sách": dán link hoặc nội dung CSV (cột `Name, Type, District,
+  Latitude, Longitude, Location, Notes`), mặc định **gộp** vào danh sách hiện tại (camera trùng trong 40 m được thay bằng bản mới).
+
 ## Danh sách camera
 Nút camera (góc trên bên phải) mở **Danh sách camera**: toàn bộ camera đã biết, sắp theo khoảng cách, lọc theo loại; bấm một
 dòng để xem trên bản đồ. Trên bản đồ, camera là các chấm cam / đỏ, bấm vào để xem tên đường và ghi chú.
@@ -46,6 +55,11 @@ dòng để xem trên bản đồ. Trên bản đồ, camera là các chấm cam
   một lần rồi lưu vào máy. Menu ⋮ → "Quay về danh sách gốc" để bỏ danh sách đã nhập.
 - **Thêm camera tại vị trí hiện tại** (biểu tượng dấu +) cho camera chưa có trong danh sách.
 - Gần camera: thẻ camera hiện tên đường / ghi chú và app đọc "Phía trước … có camera …, tại <đường>".
+
+## Bảng thông tin
+Dòng trên cùng của bảng thông tin (dưới bản đồ) là **tên đường đang đi** (lấy từ TomTom / OpenStreetMap cùng lúc với giới hạn tốc độ,
+và lưu kèm trong máy nên hiện ngay ở đoạn đường đã đi qua). Bảng chỉ còn tốc độ, giới hạn và camera, cao vừa đủ nội dung
+(tối đa 60% màn hình), phần còn lại dành cho bản đồ.
 
 ## Bản đồ, hành trình, biển giới hạn
 - **Bản đồ sáng / tối**: Cài đặt → Bản đồ (Tự động theo điện thoại / Sáng / Tối), hoặc nút mặt trời / mặt trăng ngay trên bản đồ.

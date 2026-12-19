@@ -46,6 +46,20 @@ class SjEntry {
 
   bool get hasCoords => lat != null && lon != null;
 
+  SjEntry withN(int newN) => SjEntry(
+        n: newN,
+        kind: kind,
+        street: street,
+        rel: rel,
+        cross: cross,
+        note: note,
+        district: district,
+        title: title,
+        place: place,
+        lat: lat,
+        lon: lon,
+      );
+
   String get display => (title != null && title!.isNotEmpty) ? title! : label;
 
   String get label {
@@ -124,6 +138,9 @@ class SanJoseList {
   bool _custom = false;
   DateTime? _pausedUntil;
   Future<void>? _running;
+
+  /// Dòng nào đang thật sự cần toạ độ (dữ liệu chính thức thiếu loại đó)? Được định vị trước.
+  bool Function(SjEntry e)? needed;
 
   /// Gọi mỗi khi có thêm toạ độ mới hoặc danh sách đổi (để cập nhật bản đồ / màn hình danh sách).
   void Function()? onChanged;
@@ -248,13 +265,13 @@ class SanJoseList {
 
   /// Thay danh sách hiện tại bằng nội dung CSV (cột Name, Type, District, Location, Notes như file của thành phố;
   /// thêm cột Latitude, Longitude nếu đã biết toạ độ). Trả về số camera đọc được.
-  Future<int> importCsv(String text) async {
+  Future<int> importCsv(String text, {bool merge = false}) async {
     await ensureLoaded();
-    return _replace(parseCsv(text));
+    return _apply(parseCsv(text), merge: merge);
   }
 
   /// Tải danh sách từ một đường link (CSV, hoặc JSON cùng định dạng với assets/cameras_sanjose_list.json).
-  Future<int> importUrl(String url) async {
+  Future<int> importUrl(String url, {bool merge = false}) async {
     await ensureLoaded();
     final uri = Uri.tryParse(url.trim());
     if (uri == null || !uri.hasScheme) throw const FormatException('đường link không hợp lệ');
@@ -266,19 +283,42 @@ class SanJoseList {
     if (text.startsWith('[')) {
       final es = _fromList(jsonDecode(text) as List);
       if (es.isEmpty) throw const FormatException('không có dòng hợp lệ trong JSON');
-      return _replace(es);
+      return _apply(es, merge: merge);
     }
-    return _replace(parseCsv(text));
+    return _apply(parseCsv(text), merge: merge);
   }
 
-  Future<int> _replace(List<SjEntry> es) async {
+  /// Gộp [add] vào [base]: camera trùng (cùng loại và cách nhau < 40 m, hoặc cùng vị trí theo tên đường) được thay
+  /// bằng bản mới, camera mới được thêm vào với số thứ tự tiếp theo.
+  List<SjEntry> _mergeEntries(List<SjEntry> base, List<SjEntry> add) {
+    final out = List<SjEntry>.of(base);
+    final maxN = {CameraKind.speed: 0, CameraKind.redLight: 0};
+    for (final e in out) {
+      if (e.n > maxN[e.kind]!) maxN[e.kind] = e.n;
+    }
+    for (final e in add) {
+      final i = out.indexWhere((o) =>
+          o.kind == e.kind &&
+          ((o.hasCoords && e.hasCoords && distanceM(o.lat!, o.lon!, e.lat!, e.lon!) < 40) || o.sig == e.sig));
+      if (i >= 0) {
+        out[i] = e.withN(out[i].n);
+      } else {
+        maxN[e.kind] = maxN[e.kind]! + 1;
+        out.add(e.withN(maxN[e.kind]!));
+      }
+    }
+    return out;
+  }
+
+  /// [merge] = true: gộp vào danh sách hiện tại; false: thay thế hoàn toàn. Trả về số camera đọc được.
+  Future<int> _apply(List<SjEntry> es, {required bool merge}) async {
     if (es.isEmpty) throw const FormatException('không đọc được camera nào');
-    _entries = es;
+    _entries = merge ? _mergeEntries(_entries, es) : es;
     _custom = true;
     _failed.clear();
     try {
       final p = await SharedPreferences.getInstance();
-      await p.setString(_customKey, jsonEncode([for (final e in es) e.toJson()]));
+      await p.setString(_customKey, jsonEncode([for (final e in _entries) e.toJson()]));
     } catch (_) {}
     onChanged?.call();
     startResolving(retry: true);
@@ -443,9 +483,11 @@ class SanJoseList {
 
       var rel = 'at';
       var cross = <String>[];
-      final mNorth = _reNorth.firstMatch(notes);
-      final mBetween = _reBetween.firstMatch(notes);
-      final mNear = _reNear.firstMatch(notes);
+      // "South of Country Lane (35 mph)" -> bỏ phần "(35 mph)" khi phân tích vị trí
+      final core = notes.replaceFirst(RegExp(r'\s*\(\s*\d+\s*mph\s*\)\s*$', caseSensitive: false), '');
+      final mNorth = _reNorth.firstMatch(core);
+      final mBetween = _reBetween.firstMatch(core);
+      final mNear = _reNear.firstMatch(core);
       if (mNorth != null) {
         rel = '${mNorth.group(1)!.toLowerCase()}_of';
         cross = [_norm(mNorth.group(2)!)];
@@ -507,7 +549,10 @@ class SanJoseList {
     var sinceSave = 0;
     var errors = 0;
     try {
-      for (final e in List<SjEntry>.of(_entries)) {
+      final todo = List<SjEntry>.of(_entries);
+      int rank(SjEntry e) => ((needed?.call(e) ?? true) ? 0 : 2) + (e.kind == CameraKind.redLight ? 0 : 1);
+      todo.sort((a, b) => rank(a).compareTo(rank(b)));
+      for (final e in todo) {
         if (coordOf(e) != null || _failed.contains(e.sig)) continue;
         try {
           final pt = await _resolve(e);

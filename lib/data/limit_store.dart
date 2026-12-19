@@ -8,13 +8,15 @@ import '../models.dart';
 
 /// Kết quả tra trong kho: [limit] = null nghĩa là "đã hỏi, đoạn này không có dữ liệu giới hạn".
 class StoredLimit {
-  const StoredLimit(this.limit);
+  const StoredLimit(this.limit, [this.street]);
   final SpeedLimit? limit;
+  final String? street;
 }
 
 /// Một điểm giới hạn đã lưu trong máy.
 class StoredPoint {
-  StoredPoint(this.lat, this.lon, this.hb, this.limit, this.at);
+  StoredPoint(this.lat, this.lon, this.hb, this.limit, this.at, [this.street]);
+  final String? street; // tên đường
   final double lat;
   final double lon;
   final int hb; // hướng chạy theo 8 phần (0 = bắc, 2 = đông...), -1 = không rõ
@@ -114,6 +116,7 @@ class LimitStore {
                   source: (l[6] as num) == 1 ? 'TomTom' : 'OpenStreetMap',
                 ),
           (l[7] as num).toInt(),
+          l.length > 9 ? l[9] as String? : null,
         );
         if (_expired(item, now)) continue;
         _add(item);
@@ -149,11 +152,12 @@ class LimitStore {
         }
       }
     }
-    return best == null ? null : StoredLimit(best.limit);
+    return best == null ? null : StoredLimit(best.limit, best.street);
   }
 
   /// Ghi một kết quả (vị trí nên là điểm trên đường mà nguồn dữ liệu trả về). Thay các điểm cũ cùng hướng trong [purgeM] mét.
-  void put(double lat, double lon, double? heading, SpeedLimit? limit, {double purgeM = 12}) {
+  void put(double lat, double lon, double? heading, SpeedLimit? limit,
+      {double purgeM = 12, String? street}) {
     final hb = headingBucket(heading);
     final ca = (lat * _cell).floor();
     final cb = (lon * _cell).floor();
@@ -170,7 +174,7 @@ class LimitStore {
         if (list.isEmpty) _grid.remove(k);
       }
     }
-    _add(StoredPoint(lat, lon, hb, limit, DateTime.now().millisecondsSinceEpoch));
+    _add(StoredPoint(lat, lon, hb, limit, DateTime.now().millisecondsSinceEpoch, street));
     if (_count > _max) _trim();
     _dirty = true;
     _timer ??= Timer(const Duration(seconds: 20), flush);
@@ -194,7 +198,7 @@ class LimitStore {
     _dirty = false;
     try {
       final p = await SharedPreferences.getInstance();
-      final rows = <List<Object>>[
+      final rows = <List<Object?>>[
         for (final l in _grid.values)
           for (final i in l)
             [
@@ -207,6 +211,7 @@ class LimitStore {
               i.limit?.source == 'TomTom' ? 1 : 0,
               i.at,
               i.limit == null ? 1 : 0,
+              i.street,
             ],
       ];
       await p.setString(_key, jsonEncode(rows));

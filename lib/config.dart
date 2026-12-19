@@ -3,5 +3,5 @@
 const String kTomTomKey = String.fromEnvironment('TOMTOM_KEY');
 
 /// Phiên bản app; số build do CI truyền vào (--dart-define=APP_BUILD=...) và cũng là versionCode của APK.
-const String kAppVersion = '1.3.2';
+const String kAppVersion = '1.3.5';
 const String kAppBuild = String.fromEnvironment('APP_BUILD', defaultValue: 'dev');

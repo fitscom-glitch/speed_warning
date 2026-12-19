@@ -205,6 +205,7 @@ class _LimitPointsScreenState extends State<LimitPointsScreen> {
     final p = r.point;
     final l = p.limit;
     final sub = [
+      if (p.street != null) p.street!,
       if (r.distM != null) t.units.distance(r.distM!),
       if (l != null && l.source.isNotEmpty) l.source,
       if (p.headingText.isNotEmpty) 'hướng ${p.headingText}',

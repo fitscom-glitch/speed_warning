@@ -37,45 +37,59 @@ class _CameraListScreenState extends State<CameraListScreen> {
 
   Future<void> _import() async {
     final ctrl = TextEditingController();
+    var merge = true;
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Nhập danh sách camera'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Dán đường link tới file CSV, hoặc dán nội dung CSV. Cột: Name, Type, District, '
-                'Location, Notes (như file của thành phố San José). Có thể thêm cột Latitude, '
-                'Longitude nếu đã biết toạ độ. Danh sách mới thay thế danh sách hiện tại.',
-                style: TextStyle(fontSize: 13, color: AppColors.textDim),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                minLines: 4,
-                maxLines: 10,
-                keyboardType: TextInputType.multiline,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  hintText: 'https://… hoặc Name,Type,District,Location,Notes…',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Thêm danh sách camera'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Dán đường link tới file CSV, hoặc dán nội dung CSV. Cột: Name, Type, District, Latitude, '
+                  'Longitude, Location, Notes (như file của thành phố San José). Dòng có Latitude / Longitude '
+                  'dùng được ngay, không cần mạng; dòng không có thì app tìm vị trí theo tên đường.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textDim),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  minLines: 4,
+                  maxLines: 10,
+                  keyboardType: TextInputType.multiline,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'https://… hoặc Name,Type,District,Latitude,Longitude,Location,Notes…',
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: merge,
+                  onChanged: (v) => setS(() => merge = v ?? true),
+                  title: const Text('Gộp vào danh sách hiện tại', style: TextStyle(fontSize: 14)),
+                  subtitle: const Text(
+                    'Bỏ chọn để thay thế hoàn toàn danh sách hiện tại.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Thêm')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Nhập')),
-        ],
       ),
     );
     ctrl.dispose();
     if (text == null) return;
-    _toast('Đang nhập…');
-    final msg = await t.importCameraList(text);
+    _toast('Đang thêm…');
+    final msg = await t.importCameraList(text, merge: merge);
     _toast(msg);
   }
 
@@ -198,7 +212,7 @@ class _CameraListScreenState extends State<CameraListScreen> {
                   if (v == 'restore') _restore();
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'import', child: Text('Nhập danh sách (CSV / link)')),
+                  PopupMenuItem(value: 'import', child: Text('Thêm danh sách (CSV / link)')),
                   PopupMenuItem(value: 'restore', child: Text('Quay về danh sách gốc')),
                 ],
               ),
@@ -245,7 +259,7 @@ class _CameraListScreenState extends State<CameraListScreen> {
                         OutlinedButton.icon(
                           onPressed: _import,
                           icon: const Icon(Icons.upload_file),
-                          label: const Text('Nhập'),
+                          label: const Text('Thêm danh sách'),
                         ),
                       ],
                     ),

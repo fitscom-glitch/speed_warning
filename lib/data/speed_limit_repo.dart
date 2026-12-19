@@ -8,7 +8,8 @@ import 'tomtom.dart';
 
 /// Kết quả OSM: giới hạn + điểm gần nhất trên con đường được chọn.
 class _OsmFix {
-  const _OsmFix(this.limit, this.lat, this.lon);
+  const _OsmFix(this.limit, this.lat, this.lon, [this.street]);
+  final String? street;
   final SpeedLimit? limit;
   final double lat;
   final double lon;
@@ -22,6 +23,9 @@ class SpeedLimitRepository {
   final TomTomSpeedLimit tomtom = TomTomSpeedLimit();
   final LimitStore store = LimitStore();
   String? tomtomError; // lỗi TomTom gần nhất (hiện trong Cài đặt)
+
+  /// Tên đường của lần [fetch] gần nhất (null nếu đường không có tên).
+  String? lastStreet;
 
   Future<void> init() async {
     await tomtom.load();
@@ -38,6 +42,7 @@ class SpeedLimitRepository {
   Future<SpeedLimit?> fetch(double lat, double lon, {double? heading, double purgeM = 40}) async {
     SpeedLimit? result;
     double? snapLat, snapLon;
+    String? street;
     String? tomErr;
     if (tomtom.available) {
       try {
@@ -46,6 +51,7 @@ class SpeedLimitRepository {
         result = h.limit;
         snapLat = h.lat;
         snapLon = h.lon;
+        street = h.street;
       } catch (e) {
         tomErr = e.toString().replaceFirst('Exception: ', '');
         tomtomError = tomErr;
@@ -59,6 +65,7 @@ class SpeedLimitRepository {
         if (o != null) {
           snapLat = o.lat;
           snapLon = o.lon;
+          street ??= o.street;
         }
       } catch (e) {
         final osm = e.toString().replaceFirst('Exception: ', '');
@@ -67,7 +74,10 @@ class SpeedLimitRepository {
     }
 
     // TomTom đang lỗi thì không ghi kho (để lần sau thử lại TomTom)
-    if (tomErr == null) store.put(snapLat ?? lat, snapLon ?? lon, heading, result, purgeM: purgeM);
+    lastStreet = street;
+    if (tomErr == null) {
+      store.put(snapLat ?? lat, snapLon ?? lon, heading, result, purgeM: purgeM, street: street);
+    }
     return result;
   }
 
@@ -77,7 +87,7 @@ class SpeedLimitRepository {
     try {
       final h = await tomtom.fetch(lat, lon, heading: heading);
       tomtomError = null;
-      store.put(h.lat ?? lat, h.lon ?? lon, heading, h.limit);
+      store.put(h.lat ?? lat, h.lon ?? lon, heading, h.limit, street: h.street);
     } catch (e) {
       tomtomError = e.toString().replaceFirst('Exception: ', '');
       rethrow;
@@ -136,10 +146,11 @@ class SpeedLimitRepository {
     }
     if (bestTags == null || bestPt == null) return null;
     final pt = bestPt;
+    final osmStreet = (bestTags['name'] ?? bestTags['ref'])?.toString();
 
     final raw = bestTags['maxspeed'] ?? bestTags['maxspeed:forward'] ?? bestTags['maxspeed:backward'];
     final parsed = _parseOsm(raw?.toString());
-    if (parsed != null) return _OsmFix(parsed, pt[0], pt[1]);
+    if (parsed != null) return _OsmFix(parsed, pt[0], pt[1], osmStreet);
 
     final hw = bestTags['highway']?.toString();
     if ((hw == 'residential' || hw == 'living_street') && inCalifornia(lat, lon)) {
@@ -147,9 +158,10 @@ class SpeedLimitRepository {
         const SpeedLimit(25, true, estimated: true, source: 'OpenStreetMap'),
         pt[0],
         pt[1],
+        osmStreet,
       );
     }
-    return _OsmFix(null, pt[0], pt[1]);
+    return _OsmFix(null, pt[0], pt[1], osmStreet);
   }
 
   /// "65 mph" -> 65 mph ; "50" (theo chuẩn OSM là km/h) -> 50 km/h ; "none"/"signals" -> null

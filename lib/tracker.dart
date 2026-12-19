@@ -127,6 +127,7 @@ class Tracker extends ChangeNotifier {
   DateTime _limitAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _limitBusy = false;
   double? _limitHeading;
+  String? street; // tên đường đang đi
   DateTime _storedHitAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   // hỏi trước giới hạn ở 100–500 m phía trước theo hướng chạy
@@ -179,7 +180,10 @@ class Tracker extends ChangeNotifier {
       await camRepo.loadLocal();
       camRepo.sanJose.list.onChanged = _onCamListChanged;
       camRepo.sanJose.onNewCameras = _onNewCameras;
+      // đánh dấu ngay mọi camera đã biết (danh sách offline, bản lưu trong máy) — không cần mạng, không cần GPS
       _rebuildMapCameras();
+      camVersion++;
+      notifyListeners();
       await limitRepo.init();
       await alerts.init();
     }
@@ -387,7 +391,9 @@ class Tracker extends ChangeNotifier {
   /// không chờ mạng, nên khi xe vừa tới biển báo mới là hiện luôn.
   void _useStoredLimit(Position p, double mps) {
     final hit = limitRepo.store.lookup(p.latitude, p.longitude, mps > 2 ? heading : null);
-    final l = hit?.limit;
+    if (hit == null) return;
+    if (hit.street != null) street = hit.street;
+    final l = hit.limit;
     if (l == null) return;
     _storedHitAt = DateTime.now();
     limitLookup = LimitLookup.ok;
@@ -448,6 +454,7 @@ class Tracker extends ChangeNotifier {
       );
       limitLookup = l == null ? LimitLookup.none : LimitLookup.ok;
       limitError = null;
+      street = limitRepo.lastStreet;
       _applyLimit(l);
     } catch (e) {
       // lỗi mạng / máy chủ: giữ giá trị cũ, báo lỗi lên màn hình, thử lại sau
@@ -509,6 +516,8 @@ class Tracker extends ChangeNotifier {
 
   Future<void> _refreshCameras(Position p) async {
     try {
+      // cảnh báo được ngay bằng dữ liệu đã có trong máy, trong lúc chờ tải thêm từ mạng
+      cameras = camRepo.offlineNearby(p.latitude, p.longitude);
       cameras = await camRepo.fetchNearby(p.latitude, p.longitude);
       _rebuildMapCameras();
       camVersion++;
@@ -532,6 +541,17 @@ class Tracker extends ChangeNotifier {
 
   // Có thêm toạ độ mới (định vị nền xong một dòng) hoặc danh sách đổi
   void _onCamListChanged() {
+    // camera vừa định vị xong cũng phải được cảnh báo, không chỉ hiện trên bản đồ
+    final p = pos;
+    if (p != null) {
+      final add = [
+        for (final c in camRepo.sanJose.extraFromList())
+          if (distanceM(p.latitude, p.longitude, c.lat, c.lon) <= 4000 &&
+              !cameras.any((o) => o.kind == c.kind && distanceM(o.lat, o.lon, c.lat, c.lon) < 300))
+            c,
+      ];
+      if (add.isNotEmpty) cameras = [...cameras, ...add];
+    }
     _rebuildMapCameras();
     camVersion++;
     notifyListeners();
@@ -574,14 +594,18 @@ class Tracker extends ChangeNotifier {
   }
 
   /// Nhập danh sách mới: dán nội dung CSV hoặc đường link tới file CSV.
-  Future<String> importCameraList(String input) async {
+  Future<String> importCameraList(String input, {bool merge = true}) async {
     final s = input.trim();
     if (s.isEmpty) return 'Chưa có nội dung để nhập.';
     try {
       final list = camRepo.sanJose.list;
-      final n = s.startsWith('http') ? await list.importUrl(s) : await list.importCsv(s);
+      final n = s.startsWith('http')
+          ? await list.importUrl(s, merge: merge)
+          : await list.importCsv(s, merge: merge);
       await _refreshCamerasNow();
-      return 'Đã nhập $n camera. Đang định vị theo tên đường (có thể mất vài phút, chỉ làm một lần).';
+      return merge
+          ? 'Đã gộp $n camera vào danh sách. Dòng chưa có toạ độ sẽ được định vị theo tên đường (vài phút, chỉ một lần).'
+          : 'Đã thay danh sách bằng $n camera. Dòng chưa có toạ độ sẽ được định vị theo tên đường (vài phút, chỉ một lần).';
     } catch (e) {
       final msg = e is FormatException ? e.message : e.toString();
       return 'Không nhập được: $msg';

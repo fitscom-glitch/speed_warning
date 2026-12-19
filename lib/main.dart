@@ -179,8 +179,12 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Column(
                     children: [
-                      Expanded(flex: 11, child: MapPanel(tracker: tracker)),
-                      Expanded(flex: 15, child: panel),
+                      // bản đồ chiếm phần còn lại; bảng thông tin chỉ cao vừa đủ nội dung (tối đa 60% màn hình)
+                      Expanded(child: MapPanel(tracker: tracker)),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: box.maxHeight * 0.6),
+                        child: panel,
+                      ),
                     ],
                   ),
                   Positioned(

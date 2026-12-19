@@ -19,6 +19,33 @@ class SanJoseCameras {
   DateTime? _loadedAt;
   bool _busy = false;
 
+  SanJoseCameras() {
+    // định vị nền: ưu tiên loại camera mà dữ liệu chính thức còn thiếu (vd. camera đèn đỏ)
+    list.needed = (e) => useList(e.kind);
+  }
+
+  /// Dữ liệu chính thức có thiếu loại camera này không (so với danh sách theo tên đường)?
+  /// Thiếu thì dùng thêm camera từ danh sách; đủ (>= 75%) thì bỏ qua để khỏi trùng / báo hai lần.
+  bool useList(CameraKind kind) {
+    final off = _all.where((c) => c.kind == kind).length;
+    final lst = list.entries.where((e) => e.kind == kind).length;
+    return off < lst * 0.75;
+  }
+
+  /// Camera lấy từ danh sách offline (đã có toạ độ) mà dữ liệu chính thức chưa có (cách bản chính thức > 300 m).
+  /// Dòng có sẵn toạ độ luôn được dùng; dòng phải định vị theo tên đường chỉ dùng khi dữ liệu chính thức thiếu loại đó.
+  List<Camera> extraFromList() {
+    final out = <Camera>[];
+    for (final e in list.entries) {
+      if (!e.hasCoords && !useList(e.kind)) continue;
+      final c = list.cameraOf(e);
+      if (c == null) continue;
+      if (_all.any((o) => o.kind == c.kind && distanceM(o.lat, o.lon, c.lat, c.lon) < 300)) continue;
+      out.add(c);
+    }
+    return out;
+  }
+
   // --- phát hiện camera mới: so với tập camera đã từng thấy (lưu trong máy)
   static const _knownKey = 'sj_known_v1';
   static const _newKey = 'sj_new_v1';
@@ -86,8 +113,8 @@ class SanJoseCameras {
   /// Trạng thái hiển thị trong Cài đặt.
   String get status => list.total == 0
       ? _status
-      : '$_status • danh sách ${list.isCustom ? "(đã nhập)" : "(gốc)"}: '
-          '${list.resolvedCount}/${list.total} vị trí đã định vị';
+      : '$_status • danh sách offline ${list.isCustom ? "(đã nhập)" : "(gốc)"}: '
+          '${list.resolvedCount}/${list.total} camera có vị trí';
 
   /// Đã tải xong dữ liệu chính thức ít nhất một lần.
   bool get loaded => _all.isNotEmpty;
@@ -142,16 +169,58 @@ class SanJoseCameras {
       for (final c in _all)
         if (distanceM(lat, lon, c.lat, c.lon) <= radiusM) enrich(c),
     ];
-    if (_all.length >= 20) return official; // dữ liệu chính thức đã đầy đủ
-
-    // Dữ liệu chính thức thiếu hoặc không tải được: bổ sung từ danh sách theo tên đường
-    final fallback = await list.nearby(lat, lon, radiusM);
+    // Bổ sung từ danh sách offline những camera mà dữ liệu chính thức chưa có (vd. camera đèn đỏ)
     return [
       ...official,
-      ...fallback.where(
-        (c) => !official.any((o) => distanceM(o.lat, o.lon, c.lat, c.lon) < 150),
-      ),
+      for (final c in extraFromList())
+        if (distanceM(lat, lon, c.lat, c.lon) <= radiusM) c,
     ];
+  }
+
+  /// Camera đã biết quanh điểm này, không cần mạng: dữ liệu chính thức đã lưu từ lần trước + danh sách offline.
+  List<Camera> offlineNearby(double lat, double lon, double radiusM) {
+    if (!covers(lat, lon)) return const [];
+    return [
+      for (final c in _all)
+        if (distanceM(lat, lon, c.lat, c.lon) <= radiusM) enrich(c),
+      for (final c in extraFromList())
+        if (distanceM(lat, lon, c.lat, c.lon) <= radiusM) c,
+    ];
+  }
+
+  // --- lưu dữ liệu chính thức lần tải gần nhất để dùng khi không có mạng
+  static const _cacheKey = 'sj_official_v1';
+
+  Future<void> loadCache() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final s = p.getString(_cacheKey);
+      if (s == null || _all.isNotEmpty) return;
+      final rows = (jsonDecode(s) as List).cast<List>();
+      _all = [
+        for (final e in rows)
+          Camera(
+            id: e[0] as String,
+            lat: (e[1] as num).toDouble(),
+            lon: (e[2] as num).toDouble(),
+            kind: (e[3] as num) == 1 ? CameraKind.redLight : CameraKind.speed,
+            name: e[4] as String?,
+          ),
+      ];
+      _status = 'San José: ${_all.length} camera chính thức (bản lưu trong máy)';
+    } catch (_) {}
+  }
+
+  Future<void> _saveCache(List<Camera> cams) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString(
+        _cacheKey,
+        jsonEncode([
+          for (final c in cams) [c.id, c.lat, c.lon, c.kind == CameraKind.redLight ? 1 : 0, c.name],
+        ]),
+      );
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -178,6 +247,7 @@ class SanJoseCameras {
       final cams = _parse(json);
       _all = cams;
       _loadedAt = DateTime.now();
+      await _saveCache(cams);
       await _detectNew(cams);
       final n = DateTime.now();
       final hh = n.hour.toString().padLeft(2, '0');

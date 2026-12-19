@@ -82,6 +82,8 @@ class DashboardPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (t.error != null) _ErrorCard(tracker: t),
+                _StreetLine(street: t.street, hasFix: t.hasFix),
+                const SizedBox(height: 6),
                 if (wide)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,6 +116,42 @@ class DashboardPanel extends StatelessWidget {
       s = w * 0.58;
     }
     return math.max(150.0, math.min(s, 270.0));
+  }
+}
+
+/// Dòng trên cùng của bảng thông tin: tên đường đang đi.
+class _StreetLine extends StatelessWidget {
+  const _StreetLine({required this.street, required this.hasFix});
+
+  final String? street;
+  final bool hasFix;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = street;
+    final text = name ?? (hasFix ? 'Đang xác định tên đường…' : 'Chưa có GPS');
+    return SizedBox(
+      height: 30,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.add_road, size: 20, color: name == null ? AppColors.textDim : AppColors.accent),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: name == null ? AppColors.textDim : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
