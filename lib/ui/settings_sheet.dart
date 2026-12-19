@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
