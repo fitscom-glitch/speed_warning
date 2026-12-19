@@ -25,6 +25,7 @@ class Tracker extends ChangeNotifier {
     alerts = AlertManager(settings);
     _english = settings.english;
     settings.addListener(_onSettings);
+    _syncTomTomKey();
   }
 
   final AppSettings settings;
@@ -183,6 +184,19 @@ class Tracker extends ChangeNotifier {
       _english = settings.english;
       alerts.applyLanguage();
     }
+    // người dùng vừa nhập / đổi / xoá key TomTom: áp dụng ngay và hỏi lại giới hạn tại vị trí hiện tại
+    if (_syncTomTomKey()) retryLimit();
+  }
+
+  /// Chép key TomTom từ cài đặt sang bộ gọi API. Trả về true nếu key vừa thay đổi.
+  bool _syncTomTomKey() {
+    final k = settings.tomtomKey.trim();
+    final tt = limitRepo.tomtom;
+    if (tt.userKey == k) return false;
+    tt.userKey = k;
+    tt.resetBlock(); // key mới: bỏ chặn do lỗi của key cũ
+    limitRepo.tomtomError = null;
+    return true;
   }
 
   // ---------------------------------------------------------------- GPS
@@ -739,7 +753,7 @@ class Tracker extends ChangeNotifier {
       b.writeln('Điểm đã lưu tại vị trí này: ${hit == null ? "không có" : (hit.limit == null ? "có, không có giới hạn" : "có, ${hit.limit!.value} ${hit.limit!.mph ? "mph" : "km/h"}")}');
     }
     b.writeln('Hỏi trước phía trước: ${limitRepo.canPrefetch ? "bật" : "tắt (TomTom không dùng được)"}${_prefetchBusy ? ", đang hỏi" : ""}');
-    b.writeln('TomTom: ${tt.enabled ? "có key" : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
+    b.writeln('TomTom: ${tt.enabled ? (tt.usingUserKey ? "có key (nhập trong app)" : "có key (của bản build)") : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
         'đã dùng ${tt.usedToday}/${TomTomSpeedLimit.dailyCap} hôm nay'
         '${tt.blockedUntil != null && tt.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(tt.blockedUntil!)}" : ""}');
     if (limitRepo.tomtomError != null) b.writeln('Lỗi TomTom gần nhất: ${limitRepo.tomtomError}');

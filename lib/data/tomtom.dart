@@ -15,6 +15,14 @@ class TomTomHit {
   final double? lon;
 }
 
+/// Kết quả kiểm tra một key TomTom.
+class KeyCheck {
+  const KeyCheck({required this.ok, required this.keyRejected, required this.message});
+  final bool ok; // key dùng được
+  final bool keyRejected; // máy chủ từ chối key (sai / chưa bật quyền)
+  final String message;
+}
+
 /// Giới hạn tốc độ từ TomTom Reverse Geocoding API (`returnSpeedLimit=true`).
 /// Phản hồi: addresses[0].address.speedLimit = "55.00MPH" hoặc "50.00KPH".
 /// Gói miễn phí: 2.500 yêu cầu/ngày, nên app tự đếm và dừng ở [dailyCap] để chừa biên an toàn.
@@ -27,7 +35,52 @@ class TomTomSpeedLimit {
   int usedToday = 0;
   DateTime? _blockedUntil;
 
-  bool get enabled => kTomTomKey.isNotEmpty;
+  /// Key người dùng nhập trong app (rỗng = dùng key của bản build nếu có).
+  String userKey = '';
+
+  String get key => userKey.isNotEmpty ? userKey : kTomTomKey;
+
+  bool get usingUserKey => userKey.isNotEmpty;
+
+  bool get enabled => key.isNotEmpty;
+
+  /// Kiểm tra một key bằng một lần hỏi thử (không đổi key đang dùng, không ảnh hưởng trạng thái chặn).
+  Future<KeyCheck> verify(String k) async {
+    _count();
+    final uri = Uri.https('api.tomtom.com', '/search/2/reverseGeocode/37.3382,-121.8863.json', {
+      'key': k,
+      'returnSpeedLimit': 'true',
+      'radius': '50',
+    });
+    try {
+      final res = await _client.get(uri).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        return const KeyCheck(ok: true, keyRejected: false, message: 'Key hợp lệ, TomTom đang hoạt động.');
+      }
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        return KeyCheck(
+          ok: false,
+          keyRejected: true,
+          message: 'TomTom từ chối key (HTTP ${res.statusCode}): key sai, chưa kích hoạt hoặc chưa bật Search API.',
+        );
+      }
+      if (res.statusCode == 429) {
+        return const KeyCheck(
+          ok: true,
+          keyRejected: false,
+          message: 'Key đúng nhưng đang quá giới hạn yêu cầu (HTTP 429), thử lại sau.',
+        );
+      }
+      return KeyCheck(ok: false, keyRejected: false, message: 'TomTom trả lỗi HTTP ${res.statusCode}.');
+    } catch (e) {
+      final t = e.toString().replaceAll(RegExp(r'\s+'), ' ');
+      return KeyCheck(
+        ok: false,
+        keyRejected: false,
+        message: 'Không kết nối được TomTom (${t.length > 60 ? t.substring(0, 60) : t}).',
+      );
+    }
+  }
 
   DateTime? get blockedUntil => _blockedUntil;
 
@@ -73,7 +126,7 @@ class TomTomSpeedLimit {
   Future<TomTomHit> fetch(double lat, double lon, {double? heading}) async {
     _count();
     final params = <String, String>{
-      'key': kTomTomKey,
+      'key': key,
       'returnSpeedLimit': 'true',
       'radius': '50',
     };

@@ -22,6 +22,9 @@ class AppSettings extends ChangeNotifier {
   MapTheme mapTheme = MapTheme.dark;
   double volume = 1.0;
 
+  /// Key TomTom do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
+  String tomtomKey = '';
+
   SharedPreferences? _p;
 
   Future<void> load() async {
@@ -42,6 +45,7 @@ class AppSettings extends ChangeNotifier {
       final mt = p.getInt('mapTheme') ?? MapTheme.dark.index;
       mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
+      tomtomKey = (p.getString('tomtomKey') ?? '').trim();
     } catch (_) {
       // dùng giá trị mặc định
     }
@@ -70,6 +74,7 @@ class AppSettings extends ChangeNotifier {
       await p.setBool('showMap', showMap);
       await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
+      await p.setString('tomtomKey', tomtomKey);
     } catch (_) {}
   }
 }

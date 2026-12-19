@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
@@ -29,7 +28,8 @@ class _SettingsBody extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([s, tracker]),
       builder: (context, _) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        // chừa chỗ cho bàn phím khi nhập key
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 28 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -137,13 +137,16 @@ class _SettingsBody extends StatelessWidget {
 
             _title('Nguồn giới hạn tốc độ'),
             Text(
-              kTomTomKey.isEmpty
-                  ? 'Bản build này chưa có TOMTOM_API_KEY nên đang dùng OpenStreetMap.'
-                  : 'Ưu tiên TomTom, dự phòng OpenStreetMap. Hôm nay đã dùng '
+              !tracker.limitRepo.tomtom.enabled
+                  ? 'Chưa có key TomTom nên đang dùng OpenStreetMap. Nhập key bên dưới để dùng TomTom.'
+                  : 'Ưu tiên TomTom (${tracker.limitRepo.tomtom.usingUserKey ? "key nhập trong app" : "key của bản build"}), '
+                      'dự phòng OpenStreetMap. Hôm nay đã dùng '
                       '${tracker.limitRepo.tomtom.usedToday} yêu cầu TomTom '
                       '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400).',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
+            const SizedBox(height: 10),
+            _TomTomKeyField(key: const ValueKey('tomtom-key-field'), tracker: tracker),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Align(
@@ -178,7 +181,7 @@ class _SettingsBody extends StatelessWidget {
                 ),
               ),
             ),
-            if (kTomTomKey.isNotEmpty && tracker.limitRepo.tomtomError != null)
+            if (tracker.limitRepo.tomtom.enabled && tracker.limitRepo.tomtomError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -278,4 +281,123 @@ class _SettingsBody extends StatelessWidget {
         value: value,
         onChanged: (v) => s.update(() => apply(v)),
       );
+}
+
+/// Ô nhập key TomTom ngay trong app: kiểm tra key rồi lưu vào máy (không cần đặt trên GitHub).
+class _TomTomKeyField extends StatefulWidget {
+  const _TomTomKeyField({super.key, required this.tracker});
+
+  final Tracker tracker;
+
+  @override
+  State<_TomTomKeyField> createState() => _TomTomKeyFieldState();
+}
+
+class _TomTomKeyFieldState extends State<_TomTomKeyField> {
+  late final TextEditingController _c =
+      TextEditingController(text: widget.tracker.settings.tomtomKey);
+  bool _hide = true;
+  bool _busy = false;
+  bool _good = false;
+  String? _msg;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// Bỏ khoảng trắng, xuống dòng và dấu nháy do copy / dán.
+  String _clean(String s) => s.replaceAll(RegExp('[\\s"\']'), '');
+
+  Future<void> _save() async {
+    final k = _clean(_c.text);
+    final s = widget.tracker.settings;
+    FocusScope.of(context).unfocus();
+    if (k.isEmpty) {
+      _clear();
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _msg = null;
+    });
+    final r = await widget.tracker.limitRepo.tomtom.verify(k);
+    if (!mounted) return;
+    if (!r.keyRejected) {
+      // key bị từ chối thì không lưu; lỗi mạng thì vẫn lưu để dùng khi có mạng
+      _c.text = k;
+      s.update(() => s.tomtomKey = k);
+    }
+    setState(() {
+      _busy = false;
+      _good = r.ok;
+      _msg = r.keyRejected
+          ? r.message
+          : (r.ok ? '${r.message} Đã lưu.' : '${r.message} Đã lưu key, sẽ dùng khi có mạng.');
+    });
+  }
+
+  void _clear() {
+    final s = widget.tracker.settings;
+    _c.clear();
+    s.update(() => s.tomtomKey = '');
+    setState(() {
+      _good = false;
+      _msg = 'Đã xoá key nhập trong app.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSaved = widget.tracker.settings.tomtomKey.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _c,
+          obscureText: _hide,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            isDense: true,
+            border: const OutlineInputBorder(),
+            labelText: 'Key TomTom',
+            hintText: 'Dán key vào đây',
+            suffixIcon: IconButton(
+              icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
+              onPressed: () => setState(() => _hide = !_hide),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            FilledButton(
+              onPressed: _busy ? null : _save,
+              child: Text(_busy ? 'Đang kiểm tra…' : 'Lưu & kiểm tra'),
+            ),
+            const SizedBox(width: 8),
+            if (hasSaved)
+              TextButton(onPressed: _busy ? null : _clear, child: const Text('Xoá key')),
+          ],
+        ),
+        if (_msg != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _msg!,
+              style: TextStyle(color: _good ? AppColors.ok : AppColors.warn, fontSize: 12),
+            ),
+          ),
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text(
+            'Key được lưu trong bộ nhớ riêng của app trên máy này và ưu tiên hơn key đóng gói sẵn trong bản build.',
+            style: TextStyle(color: AppColors.textDim, fontSize: 11),
+          ),
+        ),
+      ],
+    );
+  }
 }
