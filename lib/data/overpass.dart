@@ -64,7 +64,10 @@ Future<List<dynamic>> overpassElements(
 }) {
   final running = _inflight[query];
   if (running != null) return running;
-  final f = _run(query, maxTries, timeout).whenComplete(() => _inflight.remove(query));
+  // Lưu ý: callback KHÔNG được trả về giá trị của remove() (chính là Future f), nếu không f sẽ chờ chính nó mãi mãi.
+  final f = _run(query, maxTries, timeout).whenComplete(() {
+    _inflight.remove(query);
+  });
   _inflight[query] = f;
   return f;
 }

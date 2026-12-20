@@ -7,8 +7,8 @@ import '../config.dart';
 import '../models.dart';
 
 /// Kết quả một lần hỏi TomTom: giới hạn (null = đoạn đường không có dữ liệu) và vị trí điểm trên đường mà TomTom khớp được.
-class TomTomHit {
-  const TomTomHit(this.limit, this.lat, this.lon, [this.street]);
+class LimitHit {
+  const LimitHit(this.limit, this.lat, this.lon, [this.street]);
   final String? street; // tên đường (vd. "Saratoga Avenue", "Junipero Serra Freeway (I-280)")
   final SpeedLimit? limit;
   final double? lat;
@@ -132,7 +132,7 @@ class TomTomSpeedLimit {
   }
 
   /// limit = null nếu TomTom không có giới hạn cho đoạn đường này; ném lỗi nếu gọi thất bại.
-  Future<TomTomHit> fetch(double lat, double lon, {double? heading}) async {
+  Future<LimitHit> fetch(double lat, double lon, {double? heading}) async {
     _count();
     final params = <String, String>{
       'key': key,
@@ -159,7 +159,7 @@ class TomTomSpeedLimit {
     final json = jsonDecode(text) as Map;
 
     final addrs = json['addresses'] as List?;
-    if (addrs == null || addrs.isEmpty) return const TomTomHit(null, null, null);
+    if (addrs == null || addrs.isEmpty) return const LimitHit(null, null, null);
     final first = addrs.first as Map;
     final address = first['address'] as Map?;
     double? snapLat, snapLon;
@@ -168,7 +168,7 @@ class TomTomSpeedLimit {
       snapLat = double.tryParse(pos[0].trim());
       snapLon = double.tryParse(pos[1].trim());
     }
-    return TomTomHit(_parse(address?['speedLimit']?.toString()), snapLat, snapLon, _street(address));
+    return LimitHit(_parse(address?['speedLimit']?.toString()), snapLat, snapLon, _street(address));
   }
 
   static String? _street(Map? a) {

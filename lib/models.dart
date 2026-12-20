@@ -75,7 +75,7 @@ class SpeedLimit {
   final int value;
   final bool mph;
 
-  /// Nguồn dữ liệu: 'TomTom' hoặc 'OpenStreetMap'.
+  /// Nguồn dữ liệu: 'TomTom', 'Mapbox' hoặc 'OpenStreetMap'.
   final String source;
 
   /// true: OSM chưa ghi maxspeed, giá trị suy ra theo luật mặc định (vd. đường dân cư California 25 mph).

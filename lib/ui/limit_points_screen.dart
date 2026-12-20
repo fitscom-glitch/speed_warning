@@ -78,7 +78,7 @@ class _LimitPointsScreenState extends State<LimitPointsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Xoá tất cả điểm đã lưu?'),
         content: const Text(
-          'App sẽ hỏi lại giới hạn tốc độ khi bạn chạy qua các đoạn đường này (có thể tốn thêm lượt TomTom).',
+          'App sẽ hỏi lại giới hạn tốc độ khi bạn chạy qua các đoạn đường này (có thể tốn thêm lượt TomTom / Mapbox).',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Huỷ')),
@@ -148,7 +148,7 @@ class _LimitPointsScreenState extends State<LimitPointsScreen> {
                 const Text(
                   'App lưu giới hạn ở vị trí bạn đi qua và ở 100–500 m phía trước (nhớ 30 ngày; điểm không có dữ '
                   'liệu nhớ 2 ngày, tối đa 3.000 điểm). Chạy lại đoạn đường cũ thì giới hạn hiện ngay, không tốn '
-                  'thêm yêu cầu TomTom.',
+                  'thêm yêu cầu TomTom / Mapbox.',
                   style: TextStyle(fontSize: 12, color: AppColors.textDim),
                 ),
               ],

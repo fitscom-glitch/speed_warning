@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../config.dart';
-import '../data/tomtom.dart' show KeyCheck;
+import '../data/offline_pack.dart';
+import '../data/tomtom.dart' show KeyCheck, TomTomSpeedLimit;
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
@@ -139,60 +140,77 @@ class _SettingsBody extends StatelessWidget {
 
             _title('Nguồn giới hạn tốc độ'),
             Text(
-              !tracker.limitRepo.tomtom.enabled
-                  ? 'Chưa có key TomTom nên đang dùng OpenStreetMap. Nhập key bên dưới để dùng TomTom.'
-                  : 'Ưu tiên TomTom (${tracker.limitRepo.tomtom.usingUserKey ? "key nhập trong app" : "key của bản build"}), '
-                      'dự phòng OpenStreetMap. Hôm nay đã dùng '
-                      '${tracker.limitRepo.tomtom.usedToday} yêu cầu TomTom '
-                      '(hạn mức miễn phí 2.500/ngày, app tự dừng ở 2.400).',
+              _sourceSummary(tracker),
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
             const SizedBox(height: 10),
-            _KeyField(
+            const Text('Nguồn hỏi trước', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            SegmentedButton<LimitSource>(
+              segments: const [
+                ButtonSegment(value: LimitSource.tomtom, label: Text('TomTom')),
+                ButtonSegment(value: LimitSource.mapbox, label: Text('Mapbox')),
+              ],
+              selected: {s.limitSource},
+              onSelectionChanged: (v) => s.update(() => s.limitSource = v.first),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6, bottom: 12),
+              child: Text(
+                'Nguồn được chọn hỏi trước; nếu lỗi, hết hạn mức hoặc không có dữ liệu thì dùng nguồn còn lại, '
+                'cuối cùng là OpenStreetMap. Chỉ nguồn có key mới được dùng.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 12),
+              ),
+            ),
+            _ApiKeyField(
               key: const ValueKey('tomtom-key-field'),
-              tracker: tracker,
               label: 'Key TomTom',
-              hint: 'Dán key vào đây',
-              read: () => s.tomtomKey,
-              write: (v) => s.tomtomKey = v,
+              saved: s.tomtomKey,
               verify: tracker.limitRepo.tomtom.verify,
+              onSave: (k) => s.update(() => s.tomtomKey = k),
               note: 'Key được lưu trong bộ nhớ riêng của app trên máy này và ưu tiên hơn key đóng gói sẵn trong bản build.',
+            ),
+            const SizedBox(height: 16),
+            _ApiKeyField(
+              key: const ValueKey('mapbox-key-field'),
+              label: 'Key Mapbox (access token)',
+              hint: 'Dán token dạng pk.… vào đây',
+              saved: s.mapboxKey,
+              verify: tracker.limitRepo.mapbox.verify,
+              onSave: (k) => s.update(() => s.mapboxKey = k),
+              note: 'Lấy ở account.mapbox.com → Tokens (token public pk.… là đủ). Key lưu trong bộ nhớ riêng của app '
+                  'trên máy này. Mapbox tính theo yêu cầu Map Matching mỗi tháng.',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Hạn mức Mapbox mỗi tháng (app tự dừng ở 95%)',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 10000, label: Text('10.000')),
+                ButtonSegment(value: 50000, label: Text('50.000')),
+                ButtonSegment(value: 100000, label: Text('100.000')),
+              ],
+              selected: {s.mapboxMonthlyCap},
+              onSelectionChanged: (v) => s.update(() => s.mapboxMonthlyCap = v.first),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6, bottom: 4),
+              child: Text(
+                'Tài khoản Mapbox chưa gắn thẻ chỉ có 10.000 yêu cầu Map Matching mỗi tháng; '
+                'chọn mức cao hơn chỉ khi gói của bạn thực sự có.',
+                style: TextStyle(color: AppColors.textDim, fontSize: 12),
+              ),
             ),
             _switch(
               'Hỏi trước giới hạn phía trước xe',
               s.prefetchAhead,
               (v) => s.prefetchAhead = v,
               s,
-              subtitle: 'Hiện biển mới ngay khi tới nơi nhưng tốn thêm lượt TomTom. Tắt để tiết kiệm hạn mức.',
+              subtitle: 'Hiện biển mới ngay khi tới nơi nhưng tốn thêm lượt TomTom / Mapbox. Tắt để tiết kiệm hạn mức.',
             ),
-            const SizedBox(height: 14),
-            Text(
-              !tracker.limitRepo.mapbox.enabled
-                  ? 'Nguồn thứ hai: Mapbox (dự phòng khi TomTom hết lượt hoặc không có dữ liệu, miễn phí 100.000 yêu cầu/tháng). '
-                      'Nhập token Mapbox bên dưới để bật.'
-                  : 'Mapbox đang bật (dự phòng sau TomTom). Tháng này đã dùng ${tracker.limitRepo.mapbox.usedMonth} yêu cầu '
-                      '(miễn phí 100.000/tháng, app tự dừng ở 95.000).',
-              style: const TextStyle(color: AppColors.textDim, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
-            _KeyField(
-              key: const ValueKey('mapbox-token-field'),
-              tracker: tracker,
-              label: 'Token Mapbox (pk.…)',
-              hint: 'Dán token vào đây',
-              read: () => s.mapboxToken,
-              write: (v) => s.mapboxToken = v,
-              verify: tracker.limitRepo.mapbox.verify,
-              note: 'Dùng token công khai (bắt đầu bằng pk.). Token được lưu trong bộ nhớ riêng của app trên máy này.',
-            ),
-            if (tracker.limitRepo.mapbox.enabled && tracker.limitRepo.mapboxError != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Lỗi Mapbox gần nhất: ${tracker.limitRepo.mapboxError}',
-                  style: const TextStyle(color: AppColors.warn, fontSize: 12),
-                ),
-              ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Align(
@@ -235,6 +253,16 @@ class _SettingsBody extends StatelessWidget {
                   style: const TextStyle(color: AppColors.warn, fontSize: 12),
                 ),
               ),
+            if (tracker.limitRepo.mapbox.enabled && tracker.limitRepo.mapboxError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Lỗi Mapbox gần nhất: ${tracker.limitRepo.mapboxError}',
+                  style: const TextStyle(color: AppColors.warn, fontSize: 12),
+                ),
+              ),
+            _title('Dữ liệu offline (giới hạn tốc độ)'),
+            _OfflineSection(key: const ValueKey('offline-section'), tracker: tracker),
             _title('Camera tốc độ'),
             const Text(
               'Camera lấy từ OpenStreetMap, danh sách riêng trong app và dữ liệu chính thức '
@@ -285,7 +313,7 @@ class _SettingsBody extends StatelessWidget {
             const SizedBox(height: 16),
             const Text(
               'Bản đồ, camera và dữ liệu dự phòng: © OpenStreetMap contributors. '
-              'Giới hạn tốc độ: TomTom / OpenStreetMap. '
+              'Giới hạn tốc độ: TomTom / Mapbox (© Mapbox) / OpenStreetMap. '
               'Chỉ mang tính tham khảo, hãy luôn tuân thủ biển báo thực tế.',
               style: TextStyle(color: AppColors.textDim, fontSize: 12),
             ),
@@ -298,6 +326,25 @@ class _SettingsBody extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Mô tả ngắn nguồn giới hạn đang dùng và mức đã dùng.
+  static String _sourceSummary(Tracker t) {
+    final tt = t.limitRepo.tomtom;
+    final mb = t.limitRepo.mapbox;
+    if (!tt.enabled && !mb.enabled) {
+      return 'Chưa có key TomTom hay Mapbox nên đang dùng OpenStreetMap. Nhập key bên dưới để dùng TomTom hoặc Mapbox.';
+    }
+    final parts = <String>[];
+    if (tt.enabled) {
+      parts.add('TomTom (${tt.usingUserKey ? "key nhập trong app" : "key của bản build"}): '
+          'hôm nay ${tt.usedToday}/${TomTomSpeedLimit.dailyCap} yêu cầu');
+    }
+    if (mb.enabled) {
+      parts.add('Mapbox (${mb.usingUserKey ? "key nhập trong app" : "key của bản build"}): '
+          '${mb.usedMonth}/${mb.stopAt} yêu cầu trong tháng');
+    }
+    return '${parts.join('. ')}. Dự phòng cuối: OpenStreetMap.';
   }
 
   Widget _title(String text) => Padding(
@@ -329,33 +376,31 @@ class _SettingsBody extends StatelessWidget {
       );
 }
 
-/// Ô nhập key / token API ngay trong app: kiểm tra rồi lưu vào máy (không cần đặt trên GitHub).
-class _KeyField extends StatefulWidget {
-  const _KeyField({
+/// Ô nhập key (TomTom / Mapbox) ngay trong app: kiểm tra key rồi lưu vào máy (không cần đặt trên GitHub).
+class _ApiKeyField extends StatefulWidget {
+  const _ApiKeyField({
     super.key,
-    required this.tracker,
     required this.label,
-    required this.hint,
-    required this.read,
-    required this.write,
+    required this.saved,
     required this.verify,
+    required this.onSave,
     required this.note,
+    this.hint = 'Dán key vào đây',
   });
 
-  final Tracker tracker;
   final String label;
   final String hint;
-  final String Function() read;
-  final void Function(String) write;
-  final Future<KeyCheck> Function(String) verify;
   final String note;
+  final String saved; // key đang lưu trong cài đặt ('' = chưa có)
+  final Future<KeyCheck> Function(String key) verify;
+  final void Function(String key) onSave; // '' = xoá key
 
   @override
-  State<_KeyField> createState() => _KeyFieldState();
+  State<_ApiKeyField> createState() => _ApiKeyFieldState();
 }
 
-class _KeyFieldState extends State<_KeyField> {
-  late final TextEditingController _c = TextEditingController(text: widget.read());
+class _ApiKeyFieldState extends State<_ApiKeyField> {
+  late final TextEditingController _c = TextEditingController(text: widget.saved);
   bool _hide = true;
   bool _busy = false;
   bool _good = false;
@@ -372,7 +417,6 @@ class _KeyFieldState extends State<_KeyField> {
 
   Future<void> _save() async {
     final k = _clean(_c.text);
-    final s = widget.tracker.settings;
     FocusScope.of(context).unfocus();
     if (k.isEmpty) {
       _clear();
@@ -385,32 +429,31 @@ class _KeyFieldState extends State<_KeyField> {
     final r = await widget.verify(k);
     if (!mounted) return;
     if (!r.keyRejected) {
-      // bị từ chối thì không lưu; lỗi mạng thì vẫn lưu để dùng khi có mạng
+      // key bị từ chối thì không lưu; lỗi mạng thì vẫn lưu để dùng khi có mạng
       _c.text = k;
-      s.update(() => widget.write(k));
+      widget.onSave(k);
     }
     setState(() {
       _busy = false;
       _good = r.ok;
       _msg = r.keyRejected
           ? r.message
-          : (r.ok ? '${r.message} Đã lưu.' : '${r.message} Đã lưu, sẽ dùng khi có mạng.');
+          : (r.ok ? '${r.message} Đã lưu.' : '${r.message} Đã lưu key, sẽ dùng khi có mạng.');
     });
   }
 
   void _clear() {
-    final s = widget.tracker.settings;
     _c.clear();
-    s.update(() => widget.write(''));
+    widget.onSave('');
     setState(() {
       _good = false;
-      _msg = 'Đã xoá.';
+      _msg = 'Đã xoá key nhập trong app.';
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasSaved = widget.read().isNotEmpty;
+    final hasSaved = widget.saved.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -439,7 +482,7 @@ class _KeyFieldState extends State<_KeyField> {
             ),
             const SizedBox(width: 8),
             if (hasSaved)
-              TextButton(onPressed: _busy ? null : _clear, child: const Text('Xoá')),
+              TextButton(onPressed: _busy ? null : _clear, child: const Text('Xoá key')),
           ],
         ),
         if (_msg != null)
@@ -458,6 +501,188 @@ class _KeyFieldState extends State<_KeyField> {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+/// Gói dữ liệu giới hạn tốc độ offline: tải theo khu vực, dừng / tải tiếp, xoá, bật tắt cách dùng.
+class _OfflineSection extends StatefulWidget {
+  const _OfflineSection({super.key, required this.tracker});
+
+  final Tracker tracker;
+
+  @override
+  State<_OfflineSection> createState() => _OfflineSectionState();
+}
+
+class _OfflineSectionState extends State<_OfflineSection> {
+  int _radiusKm = 10;
+  String? _hint;
+
+  // Hộp bao thành phố San José (xấp xỉ)
+  static const _sjS = 37.12, _sjW = -122.05, _sjN = 37.47, _sjE = -121.57;
+
+  Future<bool> _confirm(String title, String body, String ok) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Huỷ')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  Future<void> _start(List<List<int>> tiles, String what) async {
+    final pack = widget.tracker.limitRepo.offline;
+    final ok = await _confirm(
+      'Tải gói offline?',
+      'Sẽ tải $what: ${tiles.length} ô dữ liệu đường từ OpenStreetMap. Nên dùng Wi-Fi và cắm sạc; '
+      'có thể mất vài phút đến vài chục phút. Ô đã tải trước đó được bỏ qua, bạn có thể dừng và tải tiếp bất cứ lúc nào.',
+      'Tải',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _hint = null);
+    pack.download(tiles); // chạy nền trong app, tiến độ hiện bên dưới
+  }
+
+  void _aroundMe() {
+    final p = widget.tracker.pos;
+    if (p == null) {
+      setState(() => _hint = 'Chưa có vị trí GPS. Chờ GPS có tín hiệu rồi thử lại.');
+      return;
+    }
+    final tiles = OfflinePack.tilesForRadius(p.latitude, p.longitude, _radiusKm.toDouble());
+    _start(tiles, 'bán kính $_radiusKm km quanh vị trí hiện tại');
+  }
+
+  void _sanJose() {
+    _start(OfflinePack.tilesForBox(_sjS, _sjW, _sjN, _sjE), 'toàn bộ thành phố San José');
+  }
+
+  Future<void> _delete() async {
+    final pack = widget.tracker.limitRepo.offline;
+    final ok = await _confirm('Xoá gói offline?', 'Toàn bộ dữ liệu offline đã tải sẽ bị xoá khỏi máy.', 'Xoá');
+    if (ok) await pack.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tracker;
+    final s = t.settings;
+    final pack = t.limitRepo.offline;
+    return ListenableBuilder(
+      listenable: pack,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(pack.summary, style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Dùng dữ liệu offline khi mất mạng'),
+            subtitle: const Text(
+              'Mất mạng thì đọc giới hạn từ gói đã tải (theo hướng chạy), không chờ hết thời gian chờ.',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: s.useOffline,
+            onChanged: (v) => s.update(() => s.useOffline = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ưu tiên dữ liệu offline'),
+            subtitle: const Text(
+              'Trong vùng đã tải, đoạn nào OpenStreetMap có ghi giới hạn thì dùng luôn, không gọi TomTom / Mapbox '
+              '(tiết kiệm lượt, nhưng có thể kém chính xác hơn).',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: s.offlineFirst,
+            onChanged: (v) => s.update(() => s.offlineFirst = v),
+          ),
+          const SizedBox(height: 6),
+          const Text('Bán kính khi tải quanh vị trí hiện tại', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 10, label: Text('10 km')),
+              ButtonSegment(value: 20, label: Text('20 km')),
+              ButtonSegment(value: 30, label: Text('30 km')),
+            ],
+            selected: {_radiusKm},
+            onSelectionChanged: pack.downloading ? null : (v) => setState(() => _radiusKm = v.first),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: pack.downloading ? null : _aroundMe,
+                icon: const Icon(Icons.my_location),
+                label: const Text('Tải quanh vị trí hiện tại'),
+              ),
+              OutlinedButton.icon(
+                onPressed: pack.downloading ? null : _sanJose,
+                icon: const Icon(Icons.download_for_offline_outlined),
+                label: const Text('Tải San José'),
+              ),
+              if (pack.hasData && !pack.downloading)
+                TextButton.icon(
+                  onPressed: _delete,
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Xoá gói'),
+                ),
+            ],
+          ),
+          if (pack.downloading)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LinearProgressIndicator(value: pack.total == 0 ? null : (pack.done + pack.failed) / pack.total),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Đang tải ${pack.done + pack.failed}/${pack.total} ô'
+                          '${pack.failed > 0 ? " (${pack.failed} lỗi)" : ""}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      TextButton(onPressed: pack.cancel, child: const Text('Dừng')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          if (!pack.downloading && pack.message != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(pack.message!, style: const TextStyle(color: AppColors.accent, fontSize: 12)),
+            ),
+          if (_hint != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(_hint!, style: const TextStyle(color: AppColors.warn, fontSize: 12)),
+            ),
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Dữ liệu từ OpenStreetMap (© OpenStreetMap contributors): đúng bằng những gì cộng đồng đã ghi trên bản đồ. '
+              'Đường dân cư California chưa ghi giới hạn được ước tính 25 mph. Đoạn nào chưa có dữ liệu thì app báo không có '
+              'giới hạn thay vì đoán. Tải lại gói định kỳ để cập nhật.',
+              style: TextStyle(color: AppColors.textDim, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -55,12 +55,14 @@ jobs:
       - name: Analyze (không chặn build)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-      # TOMTOM_API_KEY (GitHub secret) là tuỳ chọn: không có thì app dùng OpenStreetMap
+      # TOMTOM_API_KEY / MAPBOX_API_KEY (GitHub secret) là tuỳ chọn: không có thì app dùng OpenStreetMap
+      # (hoặc key nhập trong Cài đặt của app)
       - name: Build release APK
         env:
           TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
+          MAPBOX_API_KEY: ${{ secrets.MAPBOX_API_KEY }}
         # --build-number = versionCode: tăng dần theo số lần chạy workflow, để Android cho cài đè bản mới
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY"
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY" --dart-define=MAPBOX_KEY="$MAPBOX_API_KEY"
 
       - name: Kiểm tra APK được ký bằng khoá cố định
         run: |

@@ -6,6 +6,9 @@ enum SpeedUnit { auto, mph, kmh }
 /// Giao diện bản đồ: theo chế độ sáng/tối của điện thoại, luôn sáng, luôn tối.
 enum MapTheme { auto, light, dark }
 
+/// Nguồn giới hạn tốc độ được hỏi trước (nguồn còn lại là dự phòng, cuối cùng là OpenStreetMap).
+enum LimitSource { tomtom, mapbox }
+
 /// Cài đặt người dùng, lưu bằng SharedPreferences.
 class AppSettings extends ChangeNotifier {
   SpeedUnit unit = SpeedUnit.auto;
@@ -28,8 +31,21 @@ class AppSettings extends ChangeNotifier {
   /// Key TomTom do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
   String tomtomKey = '';
 
-  /// Token Mapbox (pk....) do người dùng nhập: nguồn giới hạn tốc độ thứ hai, sau TomTom.
-  String mapboxToken = '';
+  /// Key (access token) Mapbox do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
+  String mapboxKey = '';
+
+  /// Hạn mức yêu cầu Mapbox mỗi tháng (app tự dừng ở 95%).
+  int mapboxMonthlyCap = 10000;
+
+  /// Nguồn ưu tiên khi có key của cả TomTom và Mapbox.
+  LimitSource limitSource = LimitSource.tomtom;
+
+  /// Dùng gói offline khi mất mạng (và làm dự phòng trước khi hỏi OpenStreetMap qua mạng).
+  bool useOffline = true;
+
+  /// Luôn tra gói offline trước (chỉ nhận giá trị có ghi trên đường, không nhận ước tính); tiết kiệm lượt TomTom / Mapbox
+  /// nhưng dữ liệu OpenStreetMap có thể kém chính xác hơn.
+  bool offlineFirst = false;
 
   SharedPreferences? _p;
 
@@ -53,7 +69,12 @@ class AppSettings extends ChangeNotifier {
       mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
       tomtomKey = (p.getString('tomtomKey') ?? '').trim();
-      mapboxToken = (p.getString('mapboxToken') ?? '').trim();
+      mapboxKey = (p.getString('mapboxKey') ?? '').trim();
+      mapboxMonthlyCap = p.getInt('mapboxMonthlyCap') ?? mapboxMonthlyCap;
+      final ls = p.getInt('limitSource') ?? 0;
+      limitSource = LimitSource.values[(ls < 0 || ls >= LimitSource.values.length) ? 0 : ls];
+      useOffline = p.getBool('useOffline') ?? useOffline;
+      offlineFirst = p.getBool('offlineFirst') ?? offlineFirst;
     } catch (_) {
       // dùng giá trị mặc định
     }
@@ -84,7 +105,11 @@ class AppSettings extends ChangeNotifier {
       await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
       await p.setString('tomtomKey', tomtomKey);
-      await p.setString('mapboxToken', mapboxToken);
+      await p.setString('mapboxKey', mapboxKey);
+      await p.setInt('mapboxMonthlyCap', mapboxMonthlyCap);
+      await p.setInt('limitSource', limitSource.index);
+      await p.setBool('useOffline', useOffline);
+      await p.setBool('offlineFirst', offlineFirst);
     } catch (_) {}
   }
 }

@@ -113,9 +113,11 @@ class LimitStore {
                   (l[3] as num).toInt(),
                   (l[4] as num) == 1,
                   estimated: (l[5] as num) == 1,
-                  source: (l[6] as num) == 1
-                      ? 'TomTom'
-                      : ((l[6] as num) == 2 ? 'Mapbox' : 'OpenStreetMap'),
+                  source: switch ((l[6] as num).toInt()) {
+                    1 => 'TomTom',
+                    2 => 'Mapbox',
+                    _ => 'OpenStreetMap',
+                  },
                 ),
           (l[7] as num).toInt(),
           l.length > 9 ? l[9] as String? : null,
@@ -133,7 +135,7 @@ class LimitStore {
   }
 
   /// Tra điểm gần nhất trong [radiusM] mét có cùng hướng chạy (±45°). null = chưa có trong kho.
-  StoredLimit? lookup(double lat, double lon, double? heading, {double radiusM = 14}) {
+  StoredLimit? lookup(double lat, double lon, double? heading, {double radiusM = 20}) {
     final hb = headingBucket(heading);
     final now = DateTime.now().millisecondsSinceEpoch;
     final ca = (lat * _cell).floor();
@@ -210,7 +212,11 @@ class LimitStore {
               i.limit?.value ?? 0,
               (i.limit?.mph ?? false) ? 1 : 0,
               (i.limit?.estimated ?? false) ? 1 : 0,
-              i.limit?.source == 'TomTom' ? 1 : (i.limit?.source == 'Mapbox' ? 2 : 0),
+              switch (i.limit?.source) {
+                'TomTom' => 1,
+                'Mapbox' => 2,
+                _ => 0,
+              },
               i.at,
               i.limit == null ? 1 : 0,
               i.street,

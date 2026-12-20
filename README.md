@@ -37,6 +37,32 @@ Lưu ý: key nằm trong file APK nên đừng chia sẻ APK công khai.
 App hỏi lại giới hạn mỗi ~3 giây hoặc ~35 m (nhanh hơn khi vừa rẽ), tra cứu hơi lệch về phía trước để bù độ trễ, nhớ kết quả 30 phút theo từng đoạn đường,
 đếm số yêu cầu mỗi ngày và dừng ở 2.400 (xem trong Cài đặt).
 
+## Giới hạn tốc độ từ Mapbox (tuỳ chọn)
+App gọi **Mapbox Map Matching API** (`mapbox/driving`, `annotations=maxspeed`): gửi vị trí hiện tại và một điểm cách ~30 m về phía trước,
+đọc `maxspeed` của điểm đã khớp vào đường. Mapbox thường trả km/h kể cả ở Mỹ, nên ở Mỹ app đổi lại mph (làm tròn bội số 5).
+1. Đăng ký tại https://account.mapbox.com → **Tokens** → lấy access token công khai (`pk.…`).
+2. Cách 1 (khuyến nghị): mở app → **Cài đặt → Nguồn giới hạn tốc độ → Key Mapbox**, dán token, bấm **Lưu & kiểm tra**.
+   Cách 2: GitHub secret `MAPBOX_API_KEY` (workflow truyền vào bằng `--dart-define=MAPBOX_KEY=...`); key nhập trong app được ưu tiên hơn.
+3. Chọn **Nguồn hỏi trước** (TomTom hoặc Mapbox). Nguồn được chọn hỏi trước, lỗi / hết hạn mức / không có dữ liệu thì dùng nguồn còn lại,
+   cuối cùng là OpenStreetMap.
+4. Chọn **Hạn mức Mapbox mỗi tháng** đúng với gói của bạn (tài khoản chưa gắn thẻ: 10.000 yêu cầu Map Matching/tháng). App tự đếm theo tháng,
+   giãn nhịp hỏi theo ngân sách còn lại mỗi ngày và dừng ở 95%. Giới hạn tốc độ của Mapbox còn là BETA và Map Matching bị giới hạn 300 yêu cầu/phút.
+
+Lưu ý điều khoản: tài liệu Map Matching của Mapbox yêu cầu kết quả phải hiển thị trên bản đồ Mapbox (thư viện / SDK của Mapbox), trong khi
+app này hiển thị bản đồ OpenStreetMap. Hãy tự kiểm tra điều khoản Mapbox cho mục đích dùng của bạn.
+
+## Giới hạn tốc độ offline (gói dữ liệu trong máy)
+Khi mất mạng app vẫn đọc giới hạn tốc độ từ **gói offline** do bạn tải trước (dữ liệu đường OpenStreetMap, chia ô ~2,8 × 2,2 km, nén gzip trong thư mục riêng của app).
+- **Tải gói:** Cài đặt → *Dữ liệu offline* → *Tải quanh vị trí hiện tại* (bán kính 10 / 20 / 30 km) hoặc *Tải San José*. Nên dùng Wi-Fi. Có thể *Dừng* và tải tiếp
+  (ô đã tải được giữ). Mỗi ô được lấy bằng một truy vấn Overpass, cách nhau ~1 giây để nhẹ tay với máy chủ công cộng. Dung lượng thực tế hiện ngay trong Cài đặt sau khi tải.
+- **Tra cứu:** tìm đoạn đường gần nhất (trong 35 m) có xét hướng chạy và đường một chiều, đọc `maxspeed` (hoặc `:forward` / `:backward`) theo chiều đang chạy.
+  Đường dân cư California chưa ghi giới hạn được ước tính 25 mph (đánh dấu ước tính); đoạn không có dữ liệu thì không hiện giới hạn.
+- **Khi nào dùng:** (1) mất mạng: sau lỗi mạng đầu tiên app chuyển sang gói trong 25 giây rồi thử lại mạng, đọc 1 lần/giây nên đổi biển gần như tức thì;
+  (2) nguồn TomTom / Mapbox không có dữ liệu cho đoạn đó: dùng gói thay vì gọi Overpass; (3) tuỳ chọn *Ưu tiên dữ liệu offline*: trong vùng đã tải, đoạn nào OSM có ghi giới hạn
+  thì dùng luôn, không tốn lượt TomTom / Mapbox.
+- Kết quả từ gói offline không ghi vào kho điểm đã lưu (nguồn hiển thị là *Offline*). Màn *Chẩn đoán* cho biết gói có phủ vị trí hiện tại không và giá trị gói đọc được.
+- Gói là ảnh chụp OSM tại thời điểm tải; muốn cập nhật thì xoá rồi tải lại.
+
 ## Camera offline (có toạ độ)
 - `assets/cameras_sanjose_list.json` là danh sách camera San José **có sẵn toạ độ** (33 camera tốc độ + 4 camera đèn đỏ, từ 2 file
   CSV trong `data_source/`). Danh sách nằm trong app nên **dấu camera hiện trên bản đồ ngay khi mở app, không cần mạng, không cần GPS**,
@@ -102,7 +128,7 @@ Danh sách camera trong 14 ngày. Lần tải đầu tiên chỉ ghi nhớ, khô
   mất / có lại GPS. Tuỳ chỉnh giọng nói, âm báo, rung, âm lượng, ngôn ngữ (Việt / English).
 
 ## Dữ liệu
-- Giới hạn tốc độ: TomTom Reverse Geocoding (`returnSpeedLimit`) → dự phòng OSM `maxspeed`
+- Giới hạn tốc độ: TomTom Reverse Geocoding (`returnSpeedLimit`) và / hoặc Mapbox Map Matching (`maxspeed`) → dự phòng OSM `maxspeed`
   (chọn đường gần nhất; đường dân cư California chưa ghi thì ước tính 25 mph, hiển thị dấu `~`).
 - Camera: OSM (`highway=speed_camera`, `enforcement=*`) + danh sách riêng `assets/cameras_ca.json`:
   `[{"name":"...", "lat":37.77, "lon":-122.42, "type":"speed"}]` (`type`: `speed` | `redlight`).

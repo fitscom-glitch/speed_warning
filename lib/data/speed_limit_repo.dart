@@ -1,9 +1,15 @@
+import 'dart:async';
+import 'dart:io' show IOException;
 import 'dart:math' as math;
+
+import 'package:http/http.dart' as http;
 
 import '../geo.dart';
 import '../models.dart';
+import '../settings.dart' show LimitSource;
 import 'limit_store.dart';
 import 'mapbox.dart';
+import 'offline_pack.dart';
 import 'overpass.dart';
 import 'tomtom.dart';
 
@@ -16,16 +22,50 @@ class _OsmFix {
   final double lon;
 }
 
+/// Một nguồn trả phí / có key (TomTom hoặc Mapbox) tại thời điểm hỏi.
+class _Paid {
+  const _Paid({
+    required this.name,
+    required this.pace,
+    required this.prefetchOk,
+    required this.fetch,
+    required this.setError,
+  });
+
+  final String name;
+  final double pace;
+  final bool prefetchOk; // còn đủ hạn mức để hỏi trước phía trước xe
+  final Future<LimitHit> Function(double lat, double lon, double? heading) fetch;
+  final void Function(String? error) setError;
+}
+
 /// Giới hạn tốc độ của con đường đang chạy.
-/// 1) TomTom (nếu có key và còn hạn mức)  2) Mapbox (nếu có token)  3) OpenStreetMap qua Overpass (dự phòng).
+/// 1) nguồn ưu tiên (TomTom hoặc Mapbox, nếu có key và còn hạn mức)  2) nguồn còn lại  3) OpenStreetMap qua Overpass (dự phòng).
 /// Mọi kết quả được ghi vào [store] (lưu lâu dài trong máy, tra theo vị trí + hướng chạy), nên chạy lại
 /// đoạn đường cũ thì có giới hạn ngay mà không cần mạng. Có thể hỏi trước phía trước xe bằng [prefetch].
 class SpeedLimitRepository {
   final TomTomSpeedLimit tomtom = TomTomSpeedLimit();
   final MapboxSpeedLimit mapbox = MapboxSpeedLimit();
+  final OfflinePack offline = OfflinePack();
   final LimitStore store = LimitStore();
   String? tomtomError; // lỗi TomTom gần nhất (hiện trong Cài đặt)
   String? mapboxError; // lỗi Mapbox gần nhất
+
+  /// Nguồn được hỏi trước khi có key của cả hai.
+  LimitSource preferred = LimitSource.tomtom;
+
+  /// Cài đặt gói offline (đồng bộ từ AppSettings).
+  bool useOffline = true;
+  bool offlineFirst = false;
+
+  // Vừa gặp lỗi mạng (không có mạng / hết thời gian chờ): trong lúc này không gọi nguồn trực tuyến, dùng gói offline.
+  DateTime? _netBadUntil;
+
+  bool get netBad => _netBadUntil != null && DateTime.now().isBefore(_netBadUntil!);
+
+  void _markNetBad() => _netBadUntil = DateTime.now().add(const Duration(seconds: 25));
+
+  static bool _isNetErr(Object e) => e is IOException || e is TimeoutException || e is http.ClientException;
 
   /// Tên đường của lần [fetch] gần nhất (null nếu đường không có tên).
   String? lastStreet;
@@ -33,75 +73,152 @@ class SpeedLimitRepository {
   Future<void> init() async {
     await tomtom.load();
     await mapbox.load();
+    await offline.init();
     await store.load();
   }
 
-  /// Hỏi trước chỉ dùng TomTom (Overpass quá nặng để hỏi hàng loạt).
-  bool get canPrefetch => tomtom.available && tomtom.usedToday < 2000; // gần hết hạn mức thì ngừng hỏi trước
+  /// Các nguồn có key và còn hạn mức, theo thứ tự ưu tiên.
+  List<_Paid> _order() {
+    final tt = _Paid(
+      name: 'TomTom',
+      pace: tomtom.pace,
+      prefetchOk: tomtom.usedToday < 2000, // gần hết hạn mức thì ngừng hỏi trước
+      fetch: (la, lo, h) => tomtom.fetch(la, lo, heading: h),
+      setError: (e) => tomtomError = e,
+    );
+    final mb = _Paid(
+      name: 'Mapbox',
+      pace: mapbox.pace,
+      prefetchOk: mapbox.pace < 4.0, // đã dùng gần hết ngân sách ngày thì ngừng hỏi trước
+      fetch: (la, lo, h) => mapbox.fetch(la, lo, heading: h),
+      setError: (e) => mapboxError = e,
+    );
+    final all = preferred == LimitSource.mapbox ? [mb, tt] : [tt, mb];
+    return [
+      for (final p in all)
+        if (p.name == 'TomTom' ? tomtom.available : mapbox.available) p,
+    ];
+  }
 
-  /// Điểm TomTom khớp được cách vị trí truy vấn quá số mét này thì coi là đường khác (song song / ở xa).
-  static const double _maxSnapM = 30;
+  /// Có ít nhất một nguồn có key dùng được (TomTom hoặc Mapbox).
+  bool get paidAvailable => tomtom.available || mapbox.available;
+
+  /// Hệ số giãn nhịp của nguồn đang được hỏi trước (1.0 nếu chỉ còn OpenStreetMap).
+  double get pace {
+    final o = _order();
+    return o.isEmpty ? 1.0 : o.first.pace;
+  }
+
+  /// Hỏi trước chỉ dùng nguồn có key (Overpass quá nặng để hỏi hàng loạt).
+  bool get canPrefetch {
+    if (netBad) return false;
+    final o = _order();
+    return o.isNotEmpty && o.first.prefetchOk;
+  }
+
+  /// Giới hạn từ gói offline cho vị trí này, chỉ khi nên dùng ngay không chờ mạng: đang mất mạng, hoặc người dùng
+  /// bật "ưu tiên offline" (khi đó chỉ nhận giá trị có ghi trên đường). Cần [OfflinePack.warm] trước đó.
+  OfflineHit? offlineNow(double lat, double lon, double? heading) {
+    if (!useOffline || !offline.hasData || !offline.covers(lat, lon)) return null;
+    final h = offline.lookup(lat, lon, heading);
+    final l = h?.limit;
+    if (h == null || l == null) return null;
+    if (netBad) return h;
+    if (offlineFirst && !l.estimated) return h;
+    return null;
+  }
+
+  /// Đang dùng gói offline thay cho mạng (mất mạng và có gói).
+  bool get offlineActive => useOffline && offline.hasData && netBad;
+
+  void resetBlocks() {
+    tomtom.resetBlock();
+    mapbox.resetBlock();
+    tomtomError = null;
+    mapboxError = null;
+    _netBadUntil = null; // thử lại mạng ngay
+  }
 
   static const _roads =
       '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?\$';
 
   /// Hỏi mạng giới hạn tại điểm này và ghi vào kho.
   ///
-  /// [osmFallback] = false (đang đứng yên / đi rất chậm, vd. trong bãi đậu xe): nếu TomTom trả lời được mà không có
-  /// giới hạn thì không hỏi thêm OpenStreetMap (Overpass), tránh gọi dồn dập. Khi TomTom không dùng được hoặc lỗi
-  /// thì luôn dùng OSM vì đó là nguồn duy nhất.
+  /// [osmFallback] = false (đang đứng yên / đi rất chậm, vd. trong bãi đậu xe): nếu TomTom / Mapbox trả lời được mà không
+  /// có giới hạn thì không hỏi thêm nguồn khác hay OpenStreetMap (Overpass), tránh gọi dồn dập. Khi không nguồn nào có
+  /// key dùng được hoặc đều lỗi thì luôn dùng OSM vì đó là nguồn duy nhất.
   Future<SpeedLimit?> fetch(
     double lat,
     double lon, {
     double? heading,
-    double purgeM = 15,
+    double purgeM = 40,
     bool osmFallback = true,
-    double? speedMps,
   }) async {
+    final packOn = useOffline && offline.hasData;
+    if (packOn) {
+      await offline.warm(lat, lon);
+      final cover = offline.covers(lat, lon);
+      final h = offline.lookup(lat, lon, heading);
+      final l = h?.limit;
+      if (cover && l != null && (netBad || (offlineFirst && !l.estimated))) {
+        lastStreet = h?.street;
+        return l; // không ghi vào kho: gói offline đã là dữ liệu lưu trong máy
+      }
+      if (cover && netBad) {
+        lastStreet = h?.street; // đang mất mạng, gói không ghi giới hạn cho đoạn này
+        return null;
+      }
+    }
+
     SpeedLimit? result;
     double? snapLat, snapLon;
     String? street;
-    String? tomErr;
-    var tomOk = false;
-    if (tomtom.available) {
+    final errs = <String>[];
+    var paidOk = false;
+    var usedOffline = false;
+    for (final src in _order()) {
       try {
-        final h = await tomtom.fetch(lat, lon, heading: heading);
-        tomtomError = null;
-        final far = h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > _maxSnapM;
-        if (far) {
-          // TomTom khớp vào một con đường cách xa vị trí xe: rất có thể là đường song song, không tin kết quả này
-          // (để Mapbox / OpenStreetMap thử, và không ghi vào kho)
-          tomErr = 'bỏ kết quả: điểm khớp cách ${distanceM(lat, lon, h.lat!, h.lon!).round()} m';
-        } else {
-          tomOk = true;
+        final h = await src.fetch(lat, lon, heading);
+        src.setError(null);
+        paidOk = true;
+        _netBadUntil = null;
+        if (h.limit != null) {
           result = h.limit;
-          snapLat = h.lat;
-          snapLon = h.lon;
-          street = h.street;
+          snapLat = h.lat ?? snapLat;
+          snapLon = h.lon ?? snapLon;
+          street = h.street ?? street;
+          break;
         }
+        snapLat ??= h.lat;
+        snapLon ??= h.lon;
+        street ??= h.street;
+        // đứng yên / đi rất chậm: nguồn đầu đã trả lời (dù không có giới hạn) thì không hỏi thêm nguồn khác
+        if (!osmFallback) break;
       } catch (e) {
-        tomErr = e.toString().replaceFirst('Exception: ', '');
-        tomtomError = tomErr;
+        final m = e.toString().replaceFirst('Exception: ', '');
+        src.setError(m);
+        errs.add('${src.name}: $m');
+        if (_isNetErr(e)) {
+          _markNetBad();
+          break; // mất mạng thì nguồn kia cũng không gọi được
+        }
       }
     }
 
-    // Mapbox: khi TomTom không dùng được / lỗi / không có giới hạn (và đang chạy, không phải đứng yên)
-    String? mbErr;
-    var mbOk = false;
-    if (result == null && mapbox.available && (osmFallback || !tomOk)) {
-      try {
-        result = await mapbox.fetch(lat, lon, heading: heading);
-        mapboxError = null;
-        mbOk = true;
-      } catch (e) {
-        mbErr = e.toString().replaceFirst('Exception: ', '');
-        mapboxError = mbErr;
+    // nguồn có key không trả được giới hạn: dùng gói offline (dữ liệu OpenStreetMap trong máy) trước khi gọi Overpass
+    if (result == null && packOn && offline.covers(lat, lon)) {
+      final h = offline.lookup(lat, lon, heading);
+      if (h != null && h.limit != null) {
+        result = h.limit;
+        street ??= h.street;
+        usedOffline = true;
       }
     }
 
-    if (result == null && (osmFallback || (!tomOk && !mbOk))) {
+    if (result == null && !usedOffline && (osmFallback || !paidOk)) {
       try {
-        final o = await _fetchOsm(lat, lon, speedMps);
+        final o = await _fetchOsm(lat, lon);
+        _netBadUntil = null;
         result = o?.limit;
         if (o != null) {
           snapLat = o.lat;
@@ -109,33 +226,31 @@ class SpeedLimitRepository {
           street ??= o.street;
         }
       } catch (e) {
+        if (_isNetErr(e)) _markNetBad();
         final osm = e.toString().replaceFirst('Exception: ', '');
-        final prefix = <String>[
-          if (tomErr != null) 'TomTom: $tomErr',
-          if (mbErr != null) 'Mapbox: $mbErr',
-        ];
-        throw Exception(prefix.isEmpty ? osm : '${prefix.join(' | ')} | OSM: $osm');
+        throw Exception(errs.isNotEmpty ? '${errs.join(' | ')} | OSM: $osm' : osm);
       }
     }
 
-    // TomTom đang lỗi thì không ghi kho (để lần sau thử lại TomTom)
+    // nguồn có key đang lỗi mà không nguồn nào trả lời được thì không ghi kho (để lần sau thử lại)
     lastStreet = street;
-    if (tomErr == null) {
+    if ((paidOk || errs.isEmpty) && !usedOffline) {
       store.put(snapLat ?? lat, snapLon ?? lon, heading, result, purgeM: purgeM, street: street);
     }
     return result;
   }
 
-  /// Hỏi trước một điểm phía trước xe (chỉ TomTom) và ghi vào kho. Ném lỗi nếu TomTom lỗi.
+  /// Hỏi trước một điểm phía trước xe (chỉ nguồn có key) và ghi vào kho. Ném lỗi nếu nguồn đó lỗi.
   Future<void> prefetch(double lat, double lon, double heading) async {
-    if (!tomtom.available) return;
+    final o = _order();
+    if (o.isEmpty) return;
+    final src = o.first;
     try {
-      final h = await tomtom.fetch(lat, lon, heading: heading);
-      tomtomError = null;
-      if (h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > _maxSnapM) return; // đường khác
+      final h = await src.fetch(lat, lon, heading);
+      src.setError(null);
       store.put(h.lat ?? lat, h.lon ?? lon, heading, h.limit, street: h.street);
     } catch (e) {
-      tomtomError = e.toString().replaceFirst('Exception: ', '');
+      src.setError(e.toString().replaceFirst('Exception: ', ''));
       rethrow;
     }
   }
@@ -153,38 +268,29 @@ class SpeedLimitRepository {
 
   /// OSM: chọn con đường GẦN NHẤT (tính theo đoạn thẳng) trong bán kính 40 m,
   /// đọc `maxspeed` (hoặc `:forward` / `:backward`); đường dân cư ở California chưa ghi thì ước tính 25 mph.
-  Future<_OsmFix?> _fetchOsm(double lat, double lon, double? mps) async {
+  Future<_OsmFix?> _fetchOsm(double lat, double lon) async {
     final q = '[out:json][timeout:8];'
         'way(around:40,$lat,$lon)[highway~"$_roads"];out tags geom;';
     final elements = await overpassElements(q, maxTries: 2, timeout: const Duration(seconds: 4));
 
     Map? bestTags;
     List<double>? bestPt;
-    var bestD = double.infinity; // điểm số = khoảng cách thật ± hiệu chỉnh theo loại đường
+    var bestD = double.infinity;
     for (final el in elements) {
       final tags = (el['tags'] as Map?) ?? const {};
       final geom = el['geometry'] as List?;
       if (geom == null || geom.length < 2) continue;
-      // Đường cao tốc chạy song song với đường nhỏ: dựa vào tốc độ xe đang chạy để chọn đúng loại đường
-      final hw = tags['highway']?.toString() ?? '';
-      final isFwy = (hw == 'motorway' || hw == 'trunk');
-      var bias = 0.0;
-      if (mps != null) {
-        if (mps > 20 && isFwy) bias = -12; // đang chạy nhanh (>45 mph): ưu tiên cao tốc nằm sát bên
-        if (mps < 11 && isFwy) bias = 12; // đang chạy chậm (<25 mph): ít khả năng đang ở cao tốc
-      }
       for (var i = 0; i < geom.length - 1; i++) {
         final a = geom[i];
         final b = geom[i + 1];
         final d = distanceToSegmentM(
-              lat,
-              lon,
-              (a['lat'] as num).toDouble(),
-              (a['lon'] as num).toDouble(),
-              (b['lat'] as num).toDouble(),
-              (b['lon'] as num).toDouble(),
-            ) +
-            bias;
+          lat,
+          lon,
+          (a['lat'] as num).toDouble(),
+          (a['lon'] as num).toDouble(),
+          (b['lat'] as num).toDouble(),
+          (b['lon'] as num).toDouble(),
+        );
         if (d < bestD) {
           bestD = d;
           bestTags = tags;
