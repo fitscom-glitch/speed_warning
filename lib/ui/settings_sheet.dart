@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config.dart';
+import '../data/tomtom.dart' show KeyCheck;
 import '../settings.dart';
 import '../tracker.dart';
 import 'camera_list_screen.dart';
@@ -147,7 +148,16 @@ class _SettingsBody extends StatelessWidget {
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
             const SizedBox(height: 10),
-            _TomTomKeyField(key: const ValueKey('tomtom-key-field'), tracker: tracker),
+            _KeyField(
+              key: const ValueKey('tomtom-key-field'),
+              tracker: tracker,
+              label: 'Key TomTom',
+              hint: 'Dán key vào đây',
+              read: () => s.tomtomKey,
+              write: (v) => s.tomtomKey = v,
+              verify: tracker.limitRepo.tomtom.verify,
+              note: 'Key được lưu trong bộ nhớ riêng của app trên máy này và ưu tiên hơn key đóng gói sẵn trong bản build.',
+            ),
             _switch(
               'Hỏi trước giới hạn phía trước xe',
               s.prefetchAhead,
@@ -155,6 +165,34 @@ class _SettingsBody extends StatelessWidget {
               s,
               subtitle: 'Hiện biển mới ngay khi tới nơi nhưng tốn thêm lượt TomTom. Tắt để tiết kiệm hạn mức.',
             ),
+            const SizedBox(height: 14),
+            Text(
+              !tracker.limitRepo.mapbox.enabled
+                  ? 'Nguồn thứ hai: Mapbox (dự phòng khi TomTom hết lượt hoặc không có dữ liệu, miễn phí 100.000 yêu cầu/tháng). '
+                      'Nhập token Mapbox bên dưới để bật.'
+                  : 'Mapbox đang bật (dự phòng sau TomTom). Tháng này đã dùng ${tracker.limitRepo.mapbox.usedMonth} yêu cầu '
+                      '(miễn phí 100.000/tháng, app tự dừng ở 95.000).',
+              style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            _KeyField(
+              key: const ValueKey('mapbox-token-field'),
+              tracker: tracker,
+              label: 'Token Mapbox (pk.…)',
+              hint: 'Dán token vào đây',
+              read: () => s.mapboxToken,
+              write: (v) => s.mapboxToken = v,
+              verify: tracker.limitRepo.mapbox.verify,
+              note: 'Dùng token công khai (bắt đầu bằng pk.). Token được lưu trong bộ nhớ riêng của app trên máy này.',
+            ),
+            if (tracker.limitRepo.mapbox.enabled && tracker.limitRepo.mapboxError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Lỗi Mapbox gần nhất: ${tracker.limitRepo.mapboxError}',
+                  style: const TextStyle(color: AppColors.warn, fontSize: 12),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Align(
@@ -291,19 +329,33 @@ class _SettingsBody extends StatelessWidget {
       );
 }
 
-/// Ô nhập key TomTom ngay trong app: kiểm tra key rồi lưu vào máy (không cần đặt trên GitHub).
-class _TomTomKeyField extends StatefulWidget {
-  const _TomTomKeyField({super.key, required this.tracker});
+/// Ô nhập key / token API ngay trong app: kiểm tra rồi lưu vào máy (không cần đặt trên GitHub).
+class _KeyField extends StatefulWidget {
+  const _KeyField({
+    super.key,
+    required this.tracker,
+    required this.label,
+    required this.hint,
+    required this.read,
+    required this.write,
+    required this.verify,
+    required this.note,
+  });
 
   final Tracker tracker;
+  final String label;
+  final String hint;
+  final String Function() read;
+  final void Function(String) write;
+  final Future<KeyCheck> Function(String) verify;
+  final String note;
 
   @override
-  State<_TomTomKeyField> createState() => _TomTomKeyFieldState();
+  State<_KeyField> createState() => _KeyFieldState();
 }
 
-class _TomTomKeyFieldState extends State<_TomTomKeyField> {
-  late final TextEditingController _c =
-      TextEditingController(text: widget.tracker.settings.tomtomKey);
+class _KeyFieldState extends State<_KeyField> {
+  late final TextEditingController _c = TextEditingController(text: widget.read());
   bool _hide = true;
   bool _busy = false;
   bool _good = false;
@@ -330,35 +382,35 @@ class _TomTomKeyFieldState extends State<_TomTomKeyField> {
       _busy = true;
       _msg = null;
     });
-    final r = await widget.tracker.limitRepo.tomtom.verify(k);
+    final r = await widget.verify(k);
     if (!mounted) return;
     if (!r.keyRejected) {
-      // key bị từ chối thì không lưu; lỗi mạng thì vẫn lưu để dùng khi có mạng
+      // bị từ chối thì không lưu; lỗi mạng thì vẫn lưu để dùng khi có mạng
       _c.text = k;
-      s.update(() => s.tomtomKey = k);
+      s.update(() => widget.write(k));
     }
     setState(() {
       _busy = false;
       _good = r.ok;
       _msg = r.keyRejected
           ? r.message
-          : (r.ok ? '${r.message} Đã lưu.' : '${r.message} Đã lưu key, sẽ dùng khi có mạng.');
+          : (r.ok ? '${r.message} Đã lưu.' : '${r.message} Đã lưu, sẽ dùng khi có mạng.');
     });
   }
 
   void _clear() {
     final s = widget.tracker.settings;
     _c.clear();
-    s.update(() => s.tomtomKey = '');
+    s.update(() => widget.write(''));
     setState(() {
       _good = false;
-      _msg = 'Đã xoá key nhập trong app.';
+      _msg = 'Đã xoá.';
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasSaved = widget.tracker.settings.tomtomKey.isNotEmpty;
+    final hasSaved = widget.read().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -370,8 +422,8 @@ class _TomTomKeyFieldState extends State<_TomTomKeyField> {
           decoration: InputDecoration(
             isDense: true,
             border: const OutlineInputBorder(),
-            labelText: 'Key TomTom',
-            hintText: 'Dán key vào đây',
+            labelText: widget.label,
+            hintText: widget.hint,
             suffixIcon: IconButton(
               icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
               onPressed: () => setState(() => _hide = !_hide),
@@ -387,7 +439,7 @@ class _TomTomKeyFieldState extends State<_TomTomKeyField> {
             ),
             const SizedBox(width: 8),
             if (hasSaved)
-              TextButton(onPressed: _busy ? null : _clear, child: const Text('Xoá key')),
+              TextButton(onPressed: _busy ? null : _clear, child: const Text('Xoá')),
           ],
         ),
         if (_msg != null)
@@ -398,11 +450,11 @@ class _TomTomKeyFieldState extends State<_TomTomKeyField> {
               style: TextStyle(color: _good ? AppColors.ok : AppColors.warn, fontSize: 12),
             ),
           ),
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'Key được lưu trong bộ nhớ riêng của app trên máy này và ưu tiên hơn key đóng gói sẵn trong bản build.',
-            style: TextStyle(color: AppColors.textDim, fontSize: 11),
+            widget.note,
+            style: const TextStyle(color: AppColors.textDim, fontSize: 11),
           ),
         ),
       ],

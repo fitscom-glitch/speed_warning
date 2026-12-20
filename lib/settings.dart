@@ -28,6 +28,9 @@ class AppSettings extends ChangeNotifier {
   /// Key TomTom do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
   String tomtomKey = '';
 
+  /// Token Mapbox (pk....) do người dùng nhập: nguồn giới hạn tốc độ thứ hai, sau TomTom.
+  String mapboxToken = '';
+
   SharedPreferences? _p;
 
   Future<void> load() async {
@@ -50,6 +53,7 @@ class AppSettings extends ChangeNotifier {
       mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
       tomtomKey = (p.getString('tomtomKey') ?? '').trim();
+      mapboxToken = (p.getString('mapboxToken') ?? '').trim();
     } catch (_) {
       // dùng giá trị mặc định
     }
@@ -80,6 +84,7 @@ class AppSettings extends ChangeNotifier {
       await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
       await p.setString('tomtomKey', tomtomKey);
+      await p.setString('mapboxToken', mapboxToken);
     } catch (_) {}
   }
 }

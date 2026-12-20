@@ -10,6 +10,7 @@ import 'data/camera_repo.dart';
 import 'data/sanjose_cameras.dart';
 import 'config.dart';
 import 'data/overpass.dart' show overpassReset, overpassStatus;
+import 'data/mapbox.dart' show MapboxSpeedLimit;
 import 'data/tomtom.dart' show TomTomSpeedLimit;
 import 'data/speed_limit_repo.dart';
 import 'geo.dart';
@@ -26,6 +27,7 @@ class Tracker extends ChangeNotifier {
     _english = settings.english;
     settings.addListener(_onSettings);
     _syncTomTomKey();
+    _syncMapboxToken();
   }
 
   final AppSettings settings;
@@ -154,6 +156,11 @@ class Tracker extends ChangeNotifier {
   DateTime _prefetchPause = DateTime.fromMillisecondsSinceEpoch(0);
   String? _candKey;
   int _candHits = 0;
+  DateTime? _candSince; // lần đầu thấy giới hạn ứng viên này
+  double _candLat = 0, _candLon = 0;
+  double _limitSetHeading = 0; // hướng chạy lúc nhận giới hạn hiện tại
+  int _guardHeld = 0; // số lần bộ lọc đường song song giữ lại giới hạn cũ
+  String? _guardLast;
 
   @override
   void notifyListeners() {
@@ -185,7 +192,20 @@ class Tracker extends ChangeNotifier {
       alerts.applyLanguage();
     }
     // người dùng vừa nhập / đổi / xoá key TomTom: áp dụng ngay và hỏi lại giới hạn tại vị trí hiện tại
-    if (_syncTomTomKey()) retryLimit();
+    final keyChanged = _syncTomTomKey();
+    final tokenChanged = _syncMapboxToken();
+    if (keyChanged || tokenChanged) retryLimit();
+  }
+
+  /// Chép token Mapbox từ cài đặt sang bộ gọi API. Trả về true nếu token vừa thay đổi.
+  bool _syncMapboxToken() {
+    final k = settings.mapboxToken.trim();
+    final mb = limitRepo.mapbox;
+    if (mb.token == k) return false;
+    mb.token = k;
+    mb.resetBlock();
+    limitRepo.mapboxError = null;
+    return true;
   }
 
   /// Chép key TomTom từ cài đặt sang bộ gọi API. Trả về true nếu key vừa thay đổi.
@@ -476,7 +496,7 @@ class Tracker extends ChangeNotifier {
       final d = k * step;
       if (d - along < 40) continue; // sắp tới nơi, không cần hỏi trước nữa
       final pt = _project(_planLat, _planLon, _planHeading, d);
-      if (limitRepo.store.lookup(pt[0], pt[1], _planHeading, radiusM: 25) != null) continue;
+      if (limitRepo.store.lookup(pt[0], pt[1], _planHeading, radiusM: 16) != null) continue;
       _prefetchBusy = true;
       _prefetchAt = now;
       limitRepo.prefetch(pt[0], pt[1], _planHeading).catchError((_) {
@@ -504,6 +524,7 @@ class Tracker extends ChangeNotifier {
             heading: mps > 2 ? heading : null,
             // đứng yên / đi rất chậm: không dồn hỏi OpenStreetMap khi TomTom đã trả lời (trừ khi người dùng bấm thử lại)
             osmFallback: manual || mps > 2.5,
+            speedMps: mps,
           )
           // tối đa 10 giây một lần hỏi, để không giữ app chờ quá lâu khi mạng / máy chủ chậm
           .timeout(const Duration(seconds: 10), onTimeout: () => throw Exception('hết thời gian chờ (10 giây)'));
@@ -539,6 +560,7 @@ class Tracker extends ChangeNotifier {
     if (newKey == curKey) {
       _candKey = null;
       _candHits = 0;
+      _candSince = null;
       return;
     }
     if (_candKey == newKey) {
@@ -546,17 +568,56 @@ class Tracker extends ChangeNotifier {
     } else {
       _candKey = newKey;
       _candHits = 1;
+      _candSince = DateTime.now();
+      _candLat = pos?.latitude ?? 0;
+      _candLon = pos?.longitude ?? 0;
     }
-    final need = (limit == null || (l != null && l.source == 'TomTom')) ? 1 : 2;
+    var need = (limit == null || (l != null && l.source == 'TomTom')) ? 1 : 2;
+
+    // Bộ lọc đường song song: giới hạn mới lệch nhiều so với giới hạn cũ và tốc độ xe đang chạy khớp giới hạn
+    // cũ hơn hẳn (không rẽ, không phanh) thì nhiều khả năng là đọc nhầm sang đường nhỏ / đường cao tốc bên cạnh.
+    // Khi đó phải thấy ổn định >= 6 giây và đi >= 100 m mới đổi (đổi đường thật sẽ thoả điều kiện này rất nhanh).
+    if (l != null && _suspectOtherRoad(l)) {
+      final secs = _candSince == null ? 0 : DateTime.now().difference(_candSince!).inSeconds;
+      final moved = pos == null ? 0.0 : distanceM(_candLat, _candLon, pos!.latitude, pos!.longitude);
+      need = math.max(need, 4);
+      if (_candHits < need || secs < 6 || moved < 100) {
+        _guardHeld++;
+        _guardLast = '${l.value} ${l.mph ? "mph" : "km/h"} (${l.source}) trong khi đang chạy '
+            '${speedMph.round()} mph, giới hạn hiện tại ${limit?.value ?? "-"}';
+        return;
+      }
+    }
+
     if (_candHits >= need) {
       final old = limit;
       limit = l;
+      _limitSetHeading = heading;
       _candKey = null;
       _candHits = 0;
+      _candSince = null;
       if (old != null && l != null) {
         alerts.onLimitChanged(l.inUnit(mph), mph);
       }
     }
+  }
+
+  /// true nếu giới hạn [l] có vẻ thuộc một con đường khác với con đường xe đang chạy.
+  bool _suspectOtherRoad(SpeedLimit l) {
+    final sp = speedMph;
+    final newMph = l.mph ? l.value.toDouble() : l.value * 0.621371;
+    final old = limit;
+    if (old == null) {
+      // chưa có giới hạn nào: đang chạy nhanh mà giới hạn mới thấp hơn tốc độ xe tới >=25 mph thì chưa tin ngay
+      return sp >= 45 && newMph <= sp - 25;
+    }
+    if (sp < 25) return false; // chạy chậm: không đủ căn cứ để nghi
+    final oldMph = old.mph ? old.value.toDouble() : old.value * 0.621371;
+    if ((newMph - oldMph).abs() < 15) return false; // chênh nhỏ: không đáng nghi
+    if (angleDiffDeg(heading, _limitSetHeading) > 25) return false; // đã rẽ: đổi đường thật
+    final devNew = (sp - newMph).abs();
+    final devOld = (sp - oldMph).abs();
+    return devNew >= devOld + 15; // tốc độ xe khớp giới hạn cũ hơn hẳn
   }
 
   // ---------------------------------------------------------------- Camera
@@ -757,11 +818,17 @@ class Tracker extends ChangeNotifier {
       final hit = limitRepo.store.lookup(p.latitude, p.longitude, _lastMps > 2 ? heading : null);
       b.writeln('Điểm đã lưu tại vị trí này: ${hit == null ? "không có" : (hit.limit == null ? "có, không có giới hạn" : "có, ${hit.limit!.value} ${hit.limit!.mph ? "mph" : "km/h"}")}');
     }
+    b.writeln('Bộ lọc đường song song: đã giữ lại giới hạn cũ $_guardHeld lần${_guardLast == null ? "" : " (gần nhất: $_guardLast)"}');
     b.writeln('Hỏi trước phía trước: ${limitRepo.canPrefetch ? "bật" : "tắt (TomTom không dùng được)"}${_prefetchBusy ? ", đang hỏi" : ""}');
     b.writeln('TomTom: ${tt.enabled ? (tt.usingUserKey ? "có key (nhập trong app)" : "có key (của bản build)") : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
         'đã dùng ${tt.usedToday}/${TomTomSpeedLimit.dailyCap} hôm nay'
         '${tt.blockedUntil != null && tt.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(tt.blockedUntil!)}" : ""}');
     if (limitRepo.tomtomError != null) b.writeln('Lỗi TomTom gần nhất: ${limitRepo.tomtomError}');
+    final mb = limitRepo.mapbox;
+    b.writeln('Mapbox: ${mb.enabled ? "có token" : "KHÔNG có token"}, ${mb.available ? "dùng được" : "KHÔNG dùng được"}, '
+        'đã dùng ${mb.usedMonth}/${MapboxSpeedLimit.monthlyCap} tháng này'
+        '${mb.blockedUntil != null && mb.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(mb.blockedUntil!)}" : ""}');
+    if (limitRepo.mapboxError != null) b.writeln('Lỗi Mapbox gần nhất: ${limitRepo.mapboxError}');
     b.writeln('Overpass (OpenStreetMap):');
     for (final line in overpassStatus()) {
       b.writeln('  $line');
