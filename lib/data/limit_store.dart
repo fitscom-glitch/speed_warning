@@ -135,7 +135,7 @@ class LimitStore {
   }
 
   /// Tra điểm gần nhất trong [radiusM] mét có cùng hướng chạy (±45°). null = chưa có trong kho.
-  StoredLimit? lookup(double lat, double lon, double? heading, {double radiusM = 20}) {
+  StoredLimit? lookup(double lat, double lon, double? heading, {double radiusM = 14}) {
     final hb = headingBucket(heading);
     final now = DateTime.now().millisecondsSinceEpoch;
     final ca = (lat * _cell).floor();

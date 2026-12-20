@@ -139,6 +139,9 @@ class SpeedLimitRepository {
     _netBadUntil = null; // thử lại mạng ngay
   }
 
+  /// Điểm nguồn trả phí khớp được cách vị trí truy vấn quá số mét này thì coi là đường khác (song song / ở xa).
+  static const double _maxSnapM = 30;
+
   static const _roads =
       '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?\$';
 
@@ -151,8 +154,9 @@ class SpeedLimitRepository {
     double lat,
     double lon, {
     double? heading,
-    double purgeM = 40,
+    double purgeM = 15, // hẹp: không xoá nhầm điểm của đường song song cách 20–40 m
     bool osmFallback = true,
+    double? speedMps,
   }) async {
     final packOn = useOffline && offline.hasData;
     if (packOn) {
@@ -176,12 +180,19 @@ class SpeedLimitRepository {
     final errs = <String>[];
     var paidOk = false;
     var usedOffline = false;
+    var farSeen = false;
     for (final src in _order()) {
       try {
         final h = await src.fetch(lat, lon, heading);
         src.setError(null);
         paidOk = true;
         _netBadUntil = null;
+        if (h.limit != null && h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > _maxSnapM) {
+          // khớp vào một con đường cách xa vị trí xe: rất có thể là đường song song, không tin kết quả này
+          farSeen = true;
+          errs.add('${src.name}: bỏ kết quả (điểm khớp cách ${distanceM(lat, lon, h.lat!, h.lon!).round()} m)');
+          continue;
+        }
         if (h.limit != null) {
           result = h.limit;
           snapLat = h.lat ?? snapLat;
@@ -217,7 +228,7 @@ class SpeedLimitRepository {
 
     if (result == null && !usedOffline && (osmFallback || !paidOk)) {
       try {
-        final o = await _fetchOsm(lat, lon);
+        final o = await _fetchOsm(lat, lon, speedMps);
         _netBadUntil = null;
         result = o?.limit;
         if (o != null) {
@@ -234,7 +245,7 @@ class SpeedLimitRepository {
 
     // nguồn có key đang lỗi mà không nguồn nào trả lời được thì không ghi kho (để lần sau thử lại)
     lastStreet = street;
-    if ((paidOk || errs.isEmpty) && !usedOffline) {
+    if ((paidOk || errs.isEmpty) && !usedOffline && !(farSeen && result == null)) {
       store.put(snapLat ?? lat, snapLon ?? lon, heading, result, purgeM: purgeM, street: street);
     }
     return result;
@@ -248,6 +259,7 @@ class SpeedLimitRepository {
     try {
       final h = await src.fetch(lat, lon, heading);
       src.setError(null);
+      if (h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > _maxSnapM) return; // đường khác
       store.put(h.lat ?? lat, h.lon ?? lon, heading, h.limit, street: h.street);
     } catch (e) {
       src.setError(e.toString().replaceFirst('Exception: ', ''));
@@ -268,7 +280,7 @@ class SpeedLimitRepository {
 
   /// OSM: chọn con đường GẦN NHẤT (tính theo đoạn thẳng) trong bán kính 40 m,
   /// đọc `maxspeed` (hoặc `:forward` / `:backward`); đường dân cư ở California chưa ghi thì ước tính 25 mph.
-  Future<_OsmFix?> _fetchOsm(double lat, double lon) async {
+  Future<_OsmFix?> _fetchOsm(double lat, double lon, double? mps) async {
     final q = '[out:json][timeout:8];'
         'way(around:40,$lat,$lon)[highway~"$_roads"];out tags geom;';
     final elements = await overpassElements(q, maxTries: 2, timeout: const Duration(seconds: 4));
@@ -280,6 +292,14 @@ class SpeedLimitRepository {
       final tags = (el['tags'] as Map?) ?? const {};
       final geom = el['geometry'] as List?;
       if (geom == null || geom.length < 2) continue;
+      // Đường cao tốc chạy song song với đường nhỏ: dựa vào tốc độ xe để chọn đúng loại đường
+      final hw0 = tags['highway']?.toString() ?? '';
+      final isFwy = hw0 == 'motorway' || hw0 == 'trunk';
+      var bias = 0.0;
+      if (mps != null) {
+        if (mps > 20 && isFwy) bias = -12; // đang chạy nhanh (>45 mph): ưu tiên cao tốc nằm sát bên
+        if (mps < 11 && isFwy) bias = 12; // đang chạy chậm (<25 mph): ít khả năng đang ở cao tốc
+      }
       for (var i = 0; i < geom.length - 1; i++) {
         final a = geom[i];
         final b = geom[i + 1];
@@ -291,8 +311,8 @@ class SpeedLimitRepository {
           (b['lat'] as num).toDouble(),
           (b['lon'] as num).toDouble(),
         );
-        if (d < bestD) {
-          bestD = d;
+        if (d + bias < bestD) {
+          bestD = d + bias;
           bestTags = tags;
           bestPt = _closestPoint(
             lat,
