@@ -118,9 +118,10 @@ class SpeedLimitRepository {
 
   /// Giới hạn từ gói offline cho vị trí này, chỉ khi nên dùng ngay không chờ mạng: đang mất mạng, hoặc người dùng
   /// bật "ưu tiên offline" (khi đó chỉ nhận giá trị có ghi trên đường). Cần [OfflinePack.warm] trước đó.
-  OfflineHit? offlineNow(double lat, double lon, double? heading) {
+  OfflineHit? offlineNow(double lat, double lon, double? heading,
+      {double? speedMps, double? accuracyM, List<List<double>>? trail}) {
     if (!useOffline || !offline.hasData || !offline.covers(lat, lon)) return null;
-    final h = offline.lookup(lat, lon, heading);
+    final h = offline.lookup(lat, lon, heading, speedMps: speedMps, accuracyM: accuracyM, trail: trail);
     final l = h?.limit;
     if (h == null || l == null) return null;
     if (netBad) return h;
@@ -140,7 +141,7 @@ class SpeedLimitRepository {
   }
 
   /// Điểm nguồn trả phí khớp được cách vị trí truy vấn quá số mét này thì coi là đường khác (song song / ở xa).
-  static const double _maxSnapM = 30;
+  static const double _maxSnapM = 24; // dùng cho hỏi trước (điểm phía trước xe, không có sai số GPS riêng)
 
   static const _roads =
       '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?\$';
@@ -157,12 +158,15 @@ class SpeedLimitRepository {
     double purgeM = 15, // hẹp: không xoá nhầm điểm của đường song song cách 20–40 m
     bool osmFallback = true,
     double? speedMps,
+    double? accuracyM, // sai số GPS: quyết định đường cách xa bao nhiêu thì coi là đường khác
+    List<List<double>>? trail, // vài vị trí gần nhất của xe, để khớp quỹ đạo vào đúng đường
   }) async {
+    final maxSnap = math.max(18.0, math.min(28.0, 14 + 1.5 * (accuracyM ?? 8)));
     final packOn = useOffline && offline.hasData;
     if (packOn) {
       await offline.warm(lat, lon);
       final cover = offline.covers(lat, lon);
-      final h = offline.lookup(lat, lon, heading);
+      final h = offline.lookup(lat, lon, heading, speedMps: speedMps, accuracyM: accuracyM, trail: trail);
       final l = h?.limit;
       if (cover && l != null && (netBad || (offlineFirst && !l.estimated))) {
         lastStreet = h?.street;
@@ -187,7 +191,7 @@ class SpeedLimitRepository {
         src.setError(null);
         paidOk = true;
         _netBadUntil = null;
-        if (h.limit != null && h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > _maxSnapM) {
+        if (h.limit != null && h.lat != null && h.lon != null && distanceM(lat, lon, h.lat!, h.lon!) > maxSnap) {
           // khớp vào một con đường cách xa vị trí xe: rất có thể là đường song song, không tin kết quả này
           farSeen = true;
           errs.add('${src.name}: bỏ kết quả (điểm khớp cách ${distanceM(lat, lon, h.lat!, h.lon!).round()} m)');
@@ -218,7 +222,7 @@ class SpeedLimitRepository {
 
     // nguồn có key không trả được giới hạn: dùng gói offline (dữ liệu OpenStreetMap trong máy) trước khi gọi Overpass
     if (result == null && packOn && offline.covers(lat, lon)) {
-      final h = offline.lookup(lat, lon, heading);
+      final h = offline.lookup(lat, lon, heading, speedMps: speedMps, accuracyM: accuracyM, trail: trail);
       if (h != null && h.limit != null) {
         result = h.limit;
         street ??= h.street;
@@ -228,7 +232,7 @@ class SpeedLimitRepository {
 
     if (result == null && !usedOffline && (osmFallback || !paidOk)) {
       try {
-        final o = await _fetchOsm(lat, lon, speedMps);
+        final o = await _fetchOsm(lat, lon, speedMps, maxSnap);
         _netBadUntil = null;
         result = o?.limit;
         if (o != null) {
@@ -280,7 +284,7 @@ class SpeedLimitRepository {
 
   /// OSM: chọn con đường GẦN NHẤT (tính theo đoạn thẳng) trong bán kính 40 m,
   /// đọc `maxspeed` (hoặc `:forward` / `:backward`); đường dân cư ở California chưa ghi thì ước tính 25 mph.
-  Future<_OsmFix?> _fetchOsm(double lat, double lon, double? mps) async {
+  Future<_OsmFix?> _fetchOsm(double lat, double lon, double? mps, double maxSnap) async {
     final q = '[out:json][timeout:8];'
         'way(around:40,$lat,$lon)[highway~"$_roads"];out tags geom;';
     final elements = await overpassElements(q, maxTries: 2, timeout: const Duration(seconds: 4));
@@ -311,6 +315,7 @@ class SpeedLimitRepository {
           (b['lat'] as num).toDouble(),
           (b['lon'] as num).toDouble(),
         );
+        if (d > maxSnap + (isFwy ? 10 : 0)) continue; // quá xa so với sai số GPS: là đường khác
         if (d + bias < bestD) {
           bestD = d + bias;
           bestTags = tags;

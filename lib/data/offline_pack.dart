@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../geo.dart';
@@ -13,14 +14,15 @@ import 'overpass.dart';
 /// Kết quả tra cứu trong gói offline: giới hạn (null = đường có trong gói nhưng chưa ghi giới hạn),
 /// tên đường và khoảng cách từ vị trí tới đoạn đường khớp được.
 class OfflineHit {
-  const OfflineHit(this.limit, this.street, this.distanceM);
+  const OfflineHit(this.limit, this.street, this.distanceM, [this.fromCity = false]);
   final SpeedLimit? limit;
   final String? street;
   final double distanceM;
+  final bool fromCity; // dữ liệu đường phố của thành phố San José (không phải OpenStreetMap)
 }
 
 class _Way {
-  const _Way(this.fv, this.fm, this.bv, this.bm, this.est, this.ow, this.name);
+  const _Way(this.fv, this.fm, this.bv, this.bm, this.est, this.ow, this.name, [this.cls = 0, this.src = 0]);
   final int fv; // giới hạn theo chiều hình học (0 = không có)
   final int fm; // 1 = mph, 0 = km/h
   final int bv; // giới hạn theo chiều ngược
@@ -28,6 +30,8 @@ class _Way {
   final int est; // 1 = ước tính (đường dân cư California chưa ghi maxspeed)
   final int ow; // 1 một chiều theo hình học, -1 một chiều ngược, 0 hai chiều
   final String? name;
+  final int cls; // 1 = freeway / highway (motorway, trunk), 0 = khác
+  final int src; // 1 = dữ liệu thành phố San José, 0 = OpenStreetMap
 }
 
 class _Tile {
@@ -53,8 +57,11 @@ List<int>? _parseMax(String? raw) {
   return [v, m.group(2) == 'mph' ? 1 : 0];
 }
 
-/// Chạy ở isolate khác: biến phản hồi Overpass (`out tags geom`) thành nội dung ô (JSON nén gzip).
-Uint8List _encodeTile(List<dynamic> elements) {
+/// Chạy ở isolate khác: gộp phản hồi Overpass (`out tags geom`, khoá 'osm') và các đoạn đường của thành phố
+/// San José (khoá 'city', JSON ArcGIS) thành nội dung ô (JSON nén gzip).
+Uint8List _encodeTile(Map<String, dynamic> args) {
+  final elements = (args['osm'] as List?) ?? const [];
+  final city = (args['city'] as List?) ?? const [];
   final ways = <List<Object?>>[];
   for (final e in elements) {
     if (e is! Map) continue;
@@ -88,22 +95,58 @@ Uint8List _encodeTile(List<dynamic> elements) {
       coords.add(((g['lon'] as num).toDouble() * 1e5).round());
     }
     final name = (tags['name'] ?? tags['ref'])?.toString();
-    ways.add([f?[0] ?? 0, f?[1] ?? 0, b?[0] ?? 0, b?[1] ?? 0, est, o, name, coords]);
+    final cls = (hw == 'motorway' || hw == 'trunk') ? 1 : 0;
+    ways.add([f?[0] ?? 0, f?[1] ?? 0, b?[0] ?? 0, b?[1] ?? 0, est, o, name, coords, cls, 0]);
   }
-  final json = jsonEncode({'v': 1, 'at': DateTime.now().millisecondsSinceEpoch, 'w': ways});
+
+  // Dữ liệu đường phố của thành phố San José: SPEEDLIMIT (mph, một giá trị cho cả hai chiều),
+  // ONEWAYDIR (P = một chiều theo hình học, N = ngược, B = hai chiều), STREETCLASS (FY / HY = freeway / highway).
+  var cityCount = 0;
+  for (final f in city) {
+    if (f is! Map) continue;
+    final a = (f['attributes'] as Map?) ?? const {};
+    final g = f['geometry'] as Map?;
+    final sp = a['SPEEDLIMIT'];
+    if (sp is! num || sp <= 0) continue;
+    final v = sp.round();
+    final dir = a['ONEWAYDIR']?.toString().toUpperCase();
+    final o = dir == 'P' ? 1 : (dir == 'N' ? -1 : 0);
+    final sc = a['STREETCLASS']?.toString().toUpperCase();
+    final cls = (sc == 'FY' || sc == 'HY') ? 1 : 0;
+    final name = a['FULLNAME']?.toString();
+    for (final path in ((g?['paths'] as List?) ?? const [])) {
+      if (path is! List || path.length < 2) continue;
+      final coords = <int>[];
+      for (final pt in path) {
+        if (pt is List && pt.length >= 2 && pt[0] is num && pt[1] is num) {
+          coords.add(((pt[1] as num).toDouble() * 1e5).round()); // vĩ độ
+          coords.add(((pt[0] as num).toDouble() * 1e5).round()); // kinh độ
+        }
+      }
+      if (coords.length < 4) continue;
+      ways.add([v, 1, v, 1, 0, o, name, coords, cls, 1]);
+      cityCount++;
+    }
+  }
+
+  final json = jsonEncode({'v': 2, 'at': DateTime.now().millisecondsSinceEpoch, 'c': cityCount, 'w': ways});
   return Uint8List.fromList(gzip.encode(utf8.encode(json)));
 }
 
 Map<String, dynamic> _decodeTile(Uint8List bytes) =>
     jsonDecode(utf8.decode(gzip.decode(bytes))) as Map<String, dynamic>;
 
-/// Gói dữ liệu giới hạn tốc độ lưu trong máy (từ OpenStreetMap), tra cứu không cần mạng.
+/// Gói dữ liệu giới hạn tốc độ lưu trong máy, tra cứu không cần mạng. Nguồn: OpenStreetMap; riêng khu vực San José
+/// còn có dữ liệu đường phố của thành phố (data.sanjoseca.gov, CC-BY) và được ưu tiên khi hai nguồn trùng nhau.
 ///
 /// Dữ liệu chia thành các ô 0,025° (≈ 2,8 × 2,2 km), mỗi ô là một file nén trong thư mục của app. Tải theo khu vực
 /// (quanh vị trí hiện tại hoặc cả San José), có thể dừng và tải tiếp (ô đã có được giữ). Khi tra cứu, app nạp các ô
 /// quanh xe vào bộ nhớ, tìm đoạn đường gần nhất (có xét hướng chạy và đường một chiều) rồi đọc giới hạn theo chiều chạy.
 class OfflinePack extends ChangeNotifier {
   final Map<String, int> _have = {}; // khoá ô -> kích thước file (byte)
+  final Set<String> _cityOk = {}; // các ô đã gộp dữ liệu thành phố San José
+  _Way? _lastWay; // đường đang bám (để không nhảy qua lại giữa hai đường song song sát nhau)
+  DateTime? _lastAt;
   final Map<String, _Tile> _cache = {};
   final Map<String, Future<void>> _loading = {};
   DateTime? newest;
@@ -143,7 +186,8 @@ class OfflinePack extends ChangeNotifier {
     final mb = (bytes / 1048576).toStringAsFixed(1);
     final d = newest;
     final when = d == null ? '' : ', tải lần cuối ${d.day}/${d.month}/${d.year}';
-    return '${_have.length} ô, $mb MB$when. Vùng: vĩ độ ${f(minLa)}–${f(maxLa + 1)}, kinh độ ${f(minLo)}–${f(maxLo + 1)}.';
+    final city = _cityOk.isEmpty ? '' : ' ${_cityOk.length} ô có dữ liệu đường phố của thành phố San José.';
+    return '${_have.length} ô, $mb MB$when.$city Vùng: vĩ độ ${f(minLa)}–${f(maxLa + 1)}, kinh độ ${f(minLo)}–${f(maxLo + 1)}.';
   }
 
   Future<Directory> _dir() async {
@@ -165,6 +209,13 @@ class OfflinePack extends ChangeNotifier {
         final st = await e.stat();
         _have['${m.group(1)}_${m.group(2)}'] = st.size;
         if (newest == null || st.modified.isAfter(newest!)) newest = st.modified;
+      }
+      final idx = File('${d.path}/city_index.txt');
+      if (await idx.exists()) {
+        for (final l in (await idx.readAsString()).split('\n')) {
+          final k = l.trim();
+          if (k.isNotEmpty && _have.containsKey(k)) _cityOk.add(k);
+        }
       }
     } catch (_) {}
     notifyListeners();
@@ -231,6 +282,8 @@ class OfflinePack extends ChangeNotifier {
         (w[4] as num).toInt(),
         (w[5] as num).toInt(),
         w[6] as String?,
+        w.length > 8 ? (w[8] as num).toInt() : 0,
+        w.length > 9 ? (w[9] as num).toInt() : 0,
       ));
       final c = w[7] as List;
       for (var j = 0; j + 3 < c.length; j += 2) {
@@ -252,7 +305,15 @@ class OfflinePack extends ChangeNotifier {
 
   /// Tra giới hạn tại (lat, lon) trong các ô đã nạp (xem [warm]); [heading] = hướng chạy (độ) hoặc null khi đứng yên.
   /// Trả null nếu ô chưa nạp hoặc không có đường nào trong 35 m.
-  OfflineHit? lookup(double lat, double lon, double? heading) {
+  ///
+  /// Chọn đường bằng cách khớp **quỹ đạo**, không chỉ điểm hiện tại: [trail] = vài vị trí gần nhất của xe (vĩ độ, kinh độ,
+  /// cũ -> mới, chỉ truyền khi xe đang chạy). Đường nào nằm dọc theo quỹ đạo thì được ưu tiên; đường song song cách
+  /// 10–30 m sai lệch có hệ thống nên bị loại. Thêm: tốc độ xe phải hợp lý với giới hạn của đường (chạy 70 mph khó là
+  /// đường 25–35 mph bên cạnh), đường đang bám được giữ lại trừ khi đường khác tốt hơn rõ rệt, và đường quá xa so với
+  /// sai số GPS ([accuracyM]) bị bỏ (xe trong bãi đậu bên cạnh đường lớn không phải đang trên đường lớn).
+  OfflineHit? lookup(double lat, double lon, double? heading, {double? speedMps, double? accuracyM, List<List<double>>? trail}) {
+    final maxD = math.max(16.0, math.min(30.0, 14 + 1.5 * (accuracyM ?? 8)));
+    final now = DateTime.now();
     final la = (lat * 1e5).round(), lo = (lon * 1e5).round();
     final r0 = _cell(la), c0 = _cell(lo);
     _Way? bw;
@@ -271,9 +332,11 @@ class OfflinePack extends ChangeNotifier {
             final aLat = t.seg[b + 1] / 1e5, aLon = t.seg[b + 2] / 1e5;
             final bLat = t.seg[b + 3] / 1e5, bLon = t.seg[b + 4] / 1e5;
             final d = distanceToSegmentM(lat, lon, aLat, aLon, bLat, bLon);
-            if (d > 35) continue;
             final w = t.ways[t.seg[b]];
+            if (d > (w.cls == 1 ? maxD + 10 : maxD)) continue; // freeway rộng: đường tim có thể cách làn ngoài xa hơn
             var score = d;
+            final off = trail == null ? null : _trailOffset(trail, aLat, aLon, bLat, bLon);
+            if (off != null) score = 0.5 * d + 0.5 * off;
             var fwd = true;
             if (heading != null) {
               final diff = angleDiffDeg(heading, bearingDeg(aLat, aLon, bLat, bLon));
@@ -282,6 +345,27 @@ class OfflinePack extends ChangeNotifier {
               if (w.ow == 1 && diff > 100) score += 25;
               if (w.ow == -1 && diff < 80) score += 25;
               if (math.min(diff, 180 - diff) > 50) score += 12;
+            }
+            // dữ liệu thành phố được ưu tiên khi trùng với OpenStreetMap
+            if (w.src == 1) score -= 6;
+            // freeway chạy song song với đường nhỏ: dựa vào tốc độ xe để chọn đúng loại đường
+            if (speedMps != null && w.cls == 1) {
+              if (speedMps > 20) score -= 12;
+              if (speedMps < 11) score += 12;
+            }
+            // tốc độ xe phải hợp lý với giới hạn của đường này
+            if (speedMps != null && speedMps > 9) {
+              final lv = w.fv > 0 ? w.fv : w.bv;
+              final lm = w.fv > 0 ? w.fm : w.bm;
+              if (lv > 0) {
+                final limMph = lm == 1 ? lv.toDouble() : lv * 0.621371;
+                final gap = (speedMps * 2.236936 - limMph).abs() - 20;
+                if (gap > 0) score += math.min(10.0, gap * 0.25);
+              }
+            }
+            // đang bám đường nào thì giữ đường đó, trừ khi đường khác tốt hơn rõ rệt
+            if (trail != null && identical(w, _lastWay) && _lastAt != null && now.difference(_lastAt!) < const Duration(seconds: 4)) {
+              score -= 6;
             }
             if (score < bScore) {
               bScore = score;
@@ -295,6 +379,10 @@ class OfflinePack extends ChangeNotifier {
     }
     final w = bw;
     if (w == null) return null;
+    if (trail != null) {
+      _lastWay = w;
+      _lastAt = now;
+    }
     final useFwd = w.ow == 1 ? true : (w.ow == -1 ? false : bFwd);
     var v = useFwd ? w.fv : w.bv;
     var m = useFwd ? w.fm : w.bm;
@@ -303,7 +391,30 @@ class OfflinePack extends ChangeNotifier {
       m = useFwd ? w.bm : w.fm;
     }
     final lim = v > 0 ? SpeedLimit(v, m == 1, estimated: w.est == 1, source: 'Offline') : null;
-    return OfflineHit(lim, w.name, bDist);
+    return OfflineHit(lim, w.name, bDist, w.src == 1);
+  }
+
+  /// Khoảng cách vuông góc trung bình từ các điểm quỹ đạo tới đường thẳng chứa đoạn (A, B), chỉ tính điểm nằm trong
+  /// khoảng dọc theo đoạn ±80 m. Trả null nếu có dưới 2 điểm như vậy (quỹ đạo không nằm dọc theo đoạn này).
+  static double? _trailOffset(List<List<double>> trail, double aLat, double aLon, double bLat, double bLon) {
+    const mPerDeg = 111320.0;
+    final cosLat = math.cos(aLat * math.pi / 180.0);
+    final bx = (bLon - aLon) * cosLat * mPerDeg;
+    final by = (bLat - aLat) * mPerDeg;
+    final len = math.sqrt(bx * bx + by * by);
+    if (len < 1) return null;
+    final ux = bx / len, uy = by / len;
+    var sum = 0.0;
+    var n = 0;
+    for (final p in trail) {
+      final px = (p[1] - aLon) * cosLat * mPerDeg;
+      final py = (p[0] - aLat) * mPerDeg;
+      final along = px * ux + py * uy;
+      if (along < -80 || along > len + 80) continue;
+      sum += (px * uy - py * ux).abs();
+      n++;
+    }
+    return n >= 2 ? sum / n : null;
   }
 
   // ---------------------------------------------------------------- Tải gói
@@ -344,6 +455,64 @@ class OfflinePack extends ChangeNotifier {
     _cancel = true;
   }
 
+  // ---- Dữ liệu đường phố của thành phố San José (ArcGIS, lớp "Streets", giấy phép CC-BY)
+  static const _cityUrl = 'https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/60/query';
+
+  /// Ô (theo tâm) nằm trong khu vực San José (hộp bao rộng hơn thành phố một chút).
+  static bool inSanJoseBox(int la, int lo) {
+    final cLat = (la + 0.5) / _tilesPerDeg;
+    final cLon = (lo + 0.5) / _tilesPerDeg;
+    return cLat >= 37.10 && cLat <= 37.50 && cLon >= -122.08 && cLon <= -121.55;
+  }
+
+  /// Các đoạn đường do San José quản lý (có ghi giới hạn tốc độ) giao với ô. Ném lỗi nếu không tải được.
+  Future<List<dynamic>> _fetchCity(int la, int lo) async {
+    final s = (la / _tilesPerDeg).toStringAsFixed(5);
+    final w = (lo / _tilesPerDeg).toStringAsFixed(5);
+    final n = ((la + 1) / _tilesPerDeg).toStringAsFixed(5);
+    final e = ((lo + 1) / _tilesPerDeg).toStringAsFixed(5);
+    final out = <dynamic>[];
+    var offset = 0;
+    for (var page = 0; page < 10; page++) {
+      final uri = Uri.parse(_cityUrl).replace(queryParameters: {
+        'where': "(MUNILEFT='SJ' OR MUNIRIGHT='SJ') AND SPEEDLIMIT>0",
+        'geometry': '$w,$s,$e,$n',
+        'geometryType': 'esriGeometryEnvelope',
+        'inSR': '4326',
+        'spatialRel': 'esriSpatialRelIntersects',
+        'outFields': 'FULLNAME,SPEEDLIMIT,ONEWAYDIR,STREETCLASS',
+        'returnGeometry': 'true',
+        'outSR': '4326',
+        'resultOffset': '$offset',
+        'resultRecordCount': '2000',
+        'f': 'json',
+      });
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'SpeedWarning/1.4 (Flutter app)'})
+          .timeout(const Duration(seconds: 40));
+      if (res.statusCode != 200) throw Exception('dữ liệu thành phố: HTTP ${res.statusCode}');
+      final text = utf8.decode(res.bodyBytes, allowMalformed: true).trimLeft();
+      if (!text.startsWith('{')) throw Exception('dữ liệu thành phố: phản hồi không phải JSON');
+      final json = jsonDecode(text) as Map;
+      final cityErr = json['error'];
+      if (cityErr != null) throw Exception('dữ liệu thành phố: $cityErr');
+      final feats = (json['features'] as List?) ?? const [];
+      out.addAll(feats);
+      if (json['exceededTransferLimit'] == true && feats.isNotEmpty) {
+        offset += feats.length;
+      } else {
+        break;
+      }
+    }
+    return out;
+  }
+
+  Future<void> _saveCityIndex(Directory dir) async {
+    try {
+      await File('${dir.path}/city_index.txt').writeAsString(_cityOk.join('\n'), flush: true);
+    } catch (_) {}
+  }
+
   /// Tải lần lượt từng ô (ô đã có thì bỏ qua, trừ khi [refresh]). Mỗi ô thử tối đa 3 lần; 3 ô liên tiếp lỗi thì dừng
   /// (thường do mất mạng hoặc máy chủ OpenStreetMap đang bận) — bấm tải lại để tiếp tục.
   Future<void> download(List<List<int>> tiles, {bool refresh = false}) async {
@@ -364,7 +533,9 @@ class OfflinePack extends ChangeNotifier {
           break;
         }
         final k = _k(t[0], t[1]);
-        if (!refresh && _have.containsKey(k)) {
+        final inSj = inSanJoseBox(t[0], t[1]);
+        // ô cũ trong khu vực San José mà chưa có dữ liệu thành phố thì tải lại để bổ sung
+        if (!refresh && _have.containsKey(k) && !(inSj && !_cityOk.contains(k))) {
           done++;
           notifyListeners();
           continue;
@@ -377,13 +548,19 @@ class OfflinePack extends ChangeNotifier {
               maxTries: 3,
               timeout: const Duration(seconds: 100),
             );
-            final data = await compute(_encodeTile, els);
+            // San José: gộp thêm dữ liệu đường phố của thành phố; nơi khác chỉ dùng OpenStreetMap
+            final city = inSj ? await _fetchCity(t[0], t[1]) : const <dynamic>[];
+            final data = await compute(_encodeTile, <String, dynamic>{'osm': els, 'city': city});
             final f = File('${dir.path}/t_$k.gz');
             final tmp = File('${f.path}.tmp');
             await tmp.writeAsBytes(data, flush: true);
             await tmp.rename(f.path);
             _have[k] = data.length;
             _cache.remove(k);
+            if (inSj) {
+              _cityOk.add(k);
+              await _saveCityIndex(dir);
+            }
             newest = DateTime.now();
             ok = true;
             break;
@@ -428,6 +605,7 @@ class OfflinePack extends ChangeNotifier {
       }
     } catch (_) {}
     _have.clear();
+    _cityOk.clear();
     _cache.clear();
     newest = null;
     message = null;

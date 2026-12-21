@@ -154,6 +154,7 @@ class Tracker extends ChangeNotifier {
   DateTime _prefetchPause = DateTime.fromMillisecondsSinceEpoch(0);
   String? _candKey;
   int _candHits = 0;
+  final List<List<double>> _trail = []; // vài vị trí gần nhất (vĩ độ, kinh độ) để khớp quỹ đạo vào đúng con đường
   DateTime? _candSince; // lần đầu thấy giới hạn ứng viên này
   double _candLat = 0, _candLon = 0;
   double _limitSetHeading = 0; // hướng chạy lúc nhận giới hạn hiện tại
@@ -331,6 +332,7 @@ class Tracker extends ChangeNotifier {
     if (!p.heading.isNaN && p.heading >= 0 && mps > 1.5) heading = p.heading;
     inUs = inUnitedStates(p.latitude, p.longitude);
 
+    _pushTrail(p);
     unawaited(limitRepo.offline.warm(p.latitude, p.longitude)); // nạp ô gói offline quanh xe
     _useStoredLimit(p, mps);
     _maybeRefreshLimit(p, mps);
@@ -463,11 +465,23 @@ class Tracker extends ChangeNotifier {
 
   /// Giới hạn đã lưu trong máy (từ lần chạy trước hoặc từ hỏi trước phía trước xe): có là đổi ngay,
   /// không chờ mạng, nên khi xe vừa tới biển báo mới là hiện luôn.
+  /// Ghi nhớ vị trí gần nhất (cách nhau >= 5 m, bỏ điểm GPS kém) để khớp quỹ đạo vào đúng con đường.
+  void _pushTrail(Position p) {
+    if (p.accuracy > 25) return;
+    if (_trail.isNotEmpty) {
+      final l = _trail.last;
+      if (distanceM(l[0], l[1], p.latitude, p.longitude) < 5) return;
+    }
+    _trail.add([p.latitude, p.longitude]);
+    if (_trail.length > 7) _trail.removeAt(0);
+  }
+
   void _useStoredLimit(Position p, double mps) {
     final hit = limitRepo.store.lookup(p.latitude, p.longitude, mps > 2 ? heading : null);
     if (hit?.limit == null) {
       // chưa có điểm đã lưu: mất mạng (hoặc bật ưu tiên offline) thì đọc luôn từ gói offline, không chờ mạng
-      final o = limitRepo.offlineNow(p.latitude, p.longitude, mps > 2 ? heading : null);
+      final o = limitRepo.offlineNow(p.latitude, p.longitude, mps > 2 ? heading : null,
+          speedMps: mps, accuracyM: p.accuracy, trail: mps > 3 ? List.of(_trail) : null);
       if (o != null) {
         if (o.street != null) street = o.street;
         limitLookup = LimitLookup.ok;
@@ -545,6 +559,8 @@ class Tracker extends ChangeNotifier {
             // đứng yên / đi rất chậm: không dồn hỏi OpenStreetMap khi TomTom đã trả lời (trừ khi người dùng bấm thử lại)
             osmFallback: manual || mps > 2.5,
             speedMps: mps,
+            accuracyM: accuracyM,
+            trail: mps > 3 ? List.of(_trail) : null,
           )
           // tối đa 10 giây một lần hỏi, để không giữ app chờ quá lâu khi mạng / máy chủ chậm
           .timeout(const Duration(seconds: 10), onTimeout: () => throw Exception('hết thời gian chờ (10 giây)'));
@@ -843,8 +859,9 @@ class Tracker extends ChangeNotifier {
     b.writeln('Gói offline: ${pk.hasData ? pk.summary : "chưa tải"}'
         '${limitRepo.useOffline ? "" : " (đang TẮT)"}${limitRepo.offlineFirst ? ", ưu tiên offline" : ""}');
     if (p != null && pk.hasData) {
-      final oh = pk.lookup(p.latitude, p.longitude, _lastMps > 2 ? heading : null);
-      b.writeln('Gói offline tại vị trí này: ${!pk.covers(p.latitude, p.longitude) ? "ngoài vùng đã tải" : (oh == null ? "ô chưa nạp / không có đường trong 35 m" : (oh.limit == null ? "có đường, chưa ghi giới hạn" : "${oh.limit!.value} ${oh.limit!.mph ? "mph" : "km/h"}${oh.limit!.estimated ? " (ước tính)" : ""}"))}');
+      final oh = pk.lookup(p.latitude, p.longitude, _lastMps > 2 ? heading : null,
+          speedMps: _lastMps, accuracyM: p.accuracy, trail: _lastMps > 3 ? List.of(_trail) : null);
+      b.writeln('Gói offline tại vị trí này: ${!pk.covers(p.latitude, p.longitude) ? "ngoài vùng đã tải" : (oh == null ? "ô chưa nạp / không có đường trong 35 m" : (oh.limit == null ? "có đường, chưa ghi giới hạn" : "${oh.limit!.value} ${oh.limit!.mph ? "mph" : "km/h"}${oh.limit!.estimated ? " (ước tính)" : ""}${oh.fromCity ? " [dữ liệu thành phố San José]" : " [OpenStreetMap]"}"))}');
     }
     b.writeln('Mạng: ${limitRepo.netBad ? "vừa lỗi, đang dùng gói offline nếu có" : "bình thường"}');
     b.writeln('Nguồn ưu tiên: ${limitRepo.preferred == LimitSource.mapbox ? "Mapbox" : "TomTom"}');

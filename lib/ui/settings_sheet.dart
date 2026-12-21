@@ -313,7 +313,8 @@ class _SettingsBody extends StatelessWidget {
             const SizedBox(height: 16),
             const Text(
               'Bản đồ, camera và dữ liệu dự phòng: © OpenStreetMap contributors. '
-              'Giới hạn tốc độ: TomTom / Mapbox (© Mapbox) / OpenStreetMap. '
+              'Giới hạn tốc độ: TomTom / Mapbox (© Mapbox) / OpenStreetMap; gói offline khu vực San José còn dùng dữ liệu đường phố '
+              'của City of San José (data.sanjoseca.gov, CC BY 4.0). '
               'Chỉ mang tính tham khảo, hãy luôn tuân thủ biển báo thực tế.',
               style: TextStyle(color: AppColors.textDim, fontSize: 12),
             ),
@@ -542,7 +543,8 @@ class _OfflineSectionState extends State<_OfflineSection> {
     final pack = widget.tracker.limitRepo.offline;
     final ok = await _confirm(
       'Tải gói offline?',
-      'Sẽ tải $what: ${tiles.length} ô dữ liệu đường từ OpenStreetMap. Nên dùng Wi-Fi và cắm sạc; '
+      'Sẽ tải $what: ${tiles.length} ô dữ liệu đường (khu vực San José lấy từ dữ liệu đường phố của thành phố kèm OpenStreetMap, '
+      'nơi khác lấy từ OpenStreetMap). Nên dùng Wi-Fi và cắm sạc; '
       'có thể mất vài phút đến vài chục phút. Ô đã tải trước đó được bỏ qua, bạn có thể dừng và tải tiếp bất cứ lúc nào.',
       'Tải',
     );
@@ -597,7 +599,7 @@ class _OfflineSectionState extends State<_OfflineSection> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Ưu tiên dữ liệu offline'),
             subtitle: const Text(
-              'Trong vùng đã tải, đoạn nào OpenStreetMap có ghi giới hạn thì dùng luôn, không gọi TomTom / Mapbox '
+              'Trong vùng đã tải, đoạn nào gói có ghi giới hạn (dữ liệu thành phố San José hoặc OpenStreetMap) thì dùng luôn, không gọi TomTom / Mapbox '
               '(tiết kiệm lượt, nhưng có thể kém chính xác hơn).',
               style: TextStyle(fontSize: 12),
             ),
@@ -675,7 +677,8 @@ class _OfflineSectionState extends State<_OfflineSection> {
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text(
-              'Dữ liệu từ OpenStreetMap (© OpenStreetMap contributors): đúng bằng những gì cộng đồng đã ghi trên bản đồ. '
+              'Khu vực San José: dữ liệu đường phố của thành phố (City of San José Open Data, CC BY 4.0), được ưu tiên khi trùng. '
+              'Nơi khác: OpenStreetMap (© OpenStreetMap contributors), đúng bằng những gì cộng đồng đã ghi trên bản đồ. '
               'Đường dân cư California chưa ghi giới hạn được ước tính 25 mph. Đoạn nào chưa có dữ liệu thì app báo không có '
               'giới hạn thay vì đoán. Tải lại gói định kỳ để cập nhật.',
               style: TextStyle(color: AppColors.textDim, fontSize: 11),
