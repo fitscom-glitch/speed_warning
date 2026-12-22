@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../geo.dart';
 import '../models.dart';
+import 'key_pool.dart';
 import 'tomtom.dart' show KeyCheck, LimitHit;
 
 /// Giới hạn tốc độ từ Mapbox Map Matching API (`annotations=maxspeed`, profile `mapbox/driving`).
@@ -14,37 +15,32 @@ import 'tomtom.dart' show KeyCheck, LimitHit;
 /// `tracepoints[0].maxspeed` (hoặc phần tử đầu của `legs[0].annotation.maxspeed`).
 /// Gói không gắn thẻ: 10.000 yêu cầu Map Matching mỗi tháng (xem docs.mapbox.com/accounts/guides/signup).
 /// App tự đếm theo tháng và dừng ở 95% [monthlyCap]; hạn mức chọn được trong Cài đặt.
-class MapboxSpeedLimit {
+class MapboxSpeedLimit extends KeyPool {
   final http.Client _client = http.Client();
-  SharedPreferences? _p;
-  String _day = '';
-  String _month = '';
-  int usedToday = 0;
-  int usedMonth = 0;
-  DateTime? _blockedUntil;
+  final KeyCounters counters = KeyCounters('mbk');
 
-  /// Key (access token) người dùng nhập trong app (rỗng = dùng key của bản build nếu có).
-  String userKey = '';
-
-  /// Hạn mức yêu cầu mỗi tháng do người dùng chọn (khớp gói Mapbox của họ).
+  /// Hạn mức yêu cầu mỗi tháng của MỘT key, do người dùng chọn (khớp gói Mapbox của họ).
   int monthlyCap = 10000;
 
-  String get key => userKey.isNotEmpty ? userKey : kMapboxKey;
-
-  bool get usingUserKey => userKey.isNotEmpty;
-
-  bool get enabled => key.isNotEmpty;
+  @override
+  String get buildKey => kMapboxKey;
 
   int get stopAt => (monthlyCap * 0.95).floor();
 
-  DateTime? get blockedUntil => _blockedUntil;
+  @override
+  bool withinQuota(String k) => counters.month(k) < stopAt;
 
-  void resetBlock() => _blockedUntil = null;
+  /// Key sẽ dùng cho yêu cầu kế tiếp.
+  String get key => pick();
 
-  bool get available =>
-      enabled &&
-      usedMonth < stopAt &&
-      (_blockedUntil == null || DateTime.now().isAfter(_blockedUntil!));
+  /// Số lượt đã dùng của key đang dùng.
+  int get usedToday => counters.today(current);
+
+  int get usedMonth => counters.month(current);
+
+  int usedTodayOf(String k) => counters.today(k);
+
+  int usedMonthOf(String k) => counters.month(k);
 
   /// Ngân sách của hôm nay = phần hạn mức còn lại chia đều cho số ngày còn lại của tháng.
   double get _dailyBudget {
@@ -56,7 +52,6 @@ class MapboxSpeedLimit {
 
   /// Hệ số "giãn nhịp": dùng càng nhiều so với ngân sách ngày thì app hỏi càng thưa.
   double get pace {
-    _rollDay();
     final r = usedToday / _dailyBudget;
     if (r < 0.3) return 1.0;
     if (r < 0.6) return 1.6;
@@ -66,46 +61,8 @@ class MapboxSpeedLimit {
 
   Future<void> load() async {
     try {
-      _p = await SharedPreferences.getInstance();
-      _rollDay();
+      counters.prefs = await SharedPreferences.getInstance();
     } catch (_) {}
-  }
-
-  String _today() {
-    final n = DateTime.now();
-    return '${n.year}-${n.month}-${n.day}';
-  }
-
-  String _thisMonth() {
-    final n = DateTime.now();
-    return '${n.year}-${n.month}';
-  }
-
-  void _rollDay() {
-    final p = _p;
-    final today = _today();
-    if (_day != today) {
-      _day = today;
-      usedToday = (p != null && p.getString('mb_day') == today) ? (p.getInt('mb_count') ?? 0) : 0;
-    }
-    final month = _thisMonth();
-    if (_month != month) {
-      _month = month;
-      usedMonth = (p != null && p.getString('mb_month') == month) ? (p.getInt('mb_month_count') ?? 0) : 0;
-    }
-  }
-
-  void _count() {
-    _rollDay();
-    usedToday++;
-    usedMonth++;
-    final p = _p;
-    if (p != null) {
-      p.setString('mb_day', _day);
-      p.setInt('mb_count', usedToday);
-      p.setString('mb_month', _month);
-      p.setInt('mb_month_count', usedMonth);
-    }
   }
 
   static String _fmt(double v) => v.toStringAsFixed(6);
@@ -136,7 +93,7 @@ class MapboxSpeedLimit {
 
   /// Kiểm tra một key bằng một lần hỏi thử (không đổi key đang dùng, không ảnh hưởng trạng thái chặn).
   Future<KeyCheck> verify(String k) async {
-    _count();
+    counters.add(k);
     try {
       final res = await _client.get(_uri(k, 37.3382, -121.8863, 90)).timeout(const Duration(seconds: 8));
       if (res.statusCode == 200 || res.statusCode == 422) {
@@ -175,16 +132,19 @@ class MapboxSpeedLimit {
   }
 
   /// limit = null nếu Mapbox không có giới hạn cho đoạn này; ném lỗi nếu gọi thất bại.
-  Future<LimitHit> fetch(double lat, double lon, {double? heading}) async {
-    _count();
-    final res = await _client.get(_uri(key, lat, lon, heading)).timeout(const Duration(seconds: 4));
+  Future<LimitHit> fetch(double lat, double lon, {double? heading, bool retry = true}) async {
+    final k = pick();
+    counters.add(k);
+    final res = await _client.get(_uri(k, lat, lon, heading)).timeout(const Duration(seconds: 4));
 
     if (res.statusCode == 429) {
-      _blockedUntil = DateTime.now().add(const Duration(minutes: 5));
+      block(k, const Duration(minutes: 5));
+      if (retry && hasOtherUsable(k)) return fetch(lat, lon, heading: heading, retry: false);
       throw Exception('HTTP 429 (quá giới hạn yêu cầu)');
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      _blockedUntil = DateTime.now().add(const Duration(hours: 6));
+      block(k, const Duration(hours: 6));
+      if (retry && hasOtherUsable(k)) return fetch(lat, lon, heading: heading, retry: false);
       throw Exception('HTTP ${res.statusCode} (key sai hoặc bị từ chối)');
     }
     // 422 InvalidInput / 404: không khớp được đường, coi như không có dữ liệu

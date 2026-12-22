@@ -199,20 +199,14 @@ class Tracker extends ChangeNotifier {
   bool _syncKeys() {
     var changed = false;
 
-    final k = settings.tomtomKey.trim();
     final tt = limitRepo.tomtom;
-    if (tt.userKey != k) {
-      tt.userKey = k;
-      tt.resetBlock(); // key mới: bỏ chặn do lỗi của key cũ
-      limitRepo.tomtomError = null;
+    if (tt.setKeys(settings.tomtomKeys, settings.tomtomActive, settings.tomtomAuto)) {
+      limitRepo.tomtomError = null; // danh sách / key đang chọn đổi: bỏ lỗi của key cũ
       changed = true;
     }
 
-    final mk = settings.mapboxKey.trim();
     final mb = limitRepo.mapbox;
-    if (mb.userKey != mk) {
-      mb.userKey = mk;
-      mb.resetBlock();
+    if (mb.setKeys(settings.mapboxKeys, settings.mapboxActive, settings.mapboxAuto)) {
       limitRepo.mapboxError = null;
       changed = true;
     }
@@ -865,12 +859,12 @@ class Tracker extends ChangeNotifier {
     }
     b.writeln('Mạng: ${limitRepo.netBad ? "vừa lỗi, đang dùng gói offline nếu có" : "bình thường"}');
     b.writeln('Nguồn ưu tiên: ${limitRepo.preferred == LimitSource.mapbox ? "Mapbox" : "TomTom"}');
-    b.writeln('TomTom: ${tt.enabled ? (tt.usingUserKey ? "có key (nhập trong app)" : "có key (của bản build)") : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
+    b.writeln('TomTom: ${tt.enabled ? (tt.usingUserKey ? "${tt.keys.length} key nhập trong app, đang dùng key ${tt.all.indexOf(tt.current) + 1}" : "có key (của bản build)") : "KHÔNG có key"}, ${tt.available ? "dùng được" : "KHÔNG dùng được"}, '
         'đã dùng ${tt.usedToday}/${TomTomSpeedLimit.dailyCap} hôm nay'
         '${tt.blockedUntil != null && tt.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(tt.blockedUntil!)}" : ""}');
     if (limitRepo.tomtomError != null) b.writeln('Lỗi TomTom gần nhất: ${limitRepo.tomtomError}');
     final mb = limitRepo.mapbox;
-    b.writeln('Mapbox: ${mb.enabled ? (mb.usingUserKey ? "có key (nhập trong app)" : "có key (của bản build)") : "KHÔNG có key"}, ${mb.available ? "dùng được" : "KHÔNG dùng được"}, '
+    b.writeln('Mapbox: ${mb.enabled ? (mb.usingUserKey ? "${mb.keys.length} key nhập trong app, đang dùng key ${mb.all.indexOf(mb.current) + 1}" : "có key (của bản build)") : "KHÔNG có key"}, ${mb.available ? "dùng được" : "KHÔNG dùng được"}, '
         'đã dùng ${mb.usedMonth}/${mb.stopAt} trong tháng (hôm nay ${mb.usedToday})'
         '${mb.blockedUntil != null && mb.blockedUntil!.isAfter(now) ? ", bị chặn đến ${hms(mb.blockedUntil!)}" : ""}');
     if (limitRepo.mapboxError != null) b.writeln('Lỗi Mapbox gần nhất: ${limitRepo.mapboxError}');

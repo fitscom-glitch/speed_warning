@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../models.dart';
+import 'key_pool.dart';
 
 /// Kết quả một lần hỏi TomTom: giới hạn (null = đoạn đường không có dữ liệu) và vị trí điểm trên đường mà TomTom khớp được.
 class LimitHit {
@@ -26,27 +27,45 @@ class KeyCheck {
 /// Giới hạn tốc độ từ TomTom Reverse Geocoding API (`returnSpeedLimit=true`).
 /// Phản hồi: addresses[0].address.speedLimit = "55.00MPH" hoặc "50.00KPH".
 /// Gói miễn phí: 2.500 yêu cầu/ngày, nên app tự đếm và dừng ở [dailyCap] để chừa biên an toàn.
-class TomTomSpeedLimit {
+class TomTomSpeedLimit extends KeyPool {
   static const int dailyCap = 2400;
 
   final http.Client _client = http.Client();
-  SharedPreferences? _p;
-  String _day = '';
-  int usedToday = 0;
-  DateTime? _blockedUntil;
+  final KeyCounters counters = KeyCounters('ttk');
 
-  /// Key người dùng nhập trong app (rỗng = dùng key của bản build nếu có).
-  String userKey = '';
+  @override
+  String get buildKey => kTomTomKey;
 
-  String get key => userKey.isNotEmpty ? userKey : kTomTomKey;
+  @override
+  bool withinQuota(String k) => counters.today(k) < dailyCap;
 
-  bool get usingUserKey => userKey.isNotEmpty;
+  /// Key sẽ dùng cho yêu cầu kế tiếp.
+  String get key => pick();
 
-  bool get enabled => key.isNotEmpty;
+  /// Số lượt đã dùng hôm nay của key đang dùng.
+  int get usedToday => counters.today(current);
+
+  int usedTodayOf(String k) => counters.today(k);
+
+  Future<void> load() async {
+    try {
+      counters.prefs = await SharedPreferences.getInstance();
+    } catch (_) {}
+  }
+
+  /// Hệ số "giãn nhịp" theo mức đã dùng trong ngày của key đang dùng: dùng càng nhiều thì app hỏi càng thưa,
+  /// để hạn mức (2.500/ngày) không cạn giữa buổi. Nhân vào khoảng cách giữa hai lần hỏi.
+  double get pace {
+    final u = usedToday;
+    if (u < 700) return 1.0;
+    if (u < 1400) return 1.6;
+    if (u < 2000) return 2.5;
+    return 4.0;
+  }
 
   /// Kiểm tra một key bằng một lần hỏi thử (không đổi key đang dùng, không ảnh hưởng trạng thái chặn).
   Future<KeyCheck> verify(String k) async {
-    _count();
+    counters.add(k);
     final uri = Uri.https('api.tomtom.com', '/search/2/reverseGeocode/37.3382,-121.8863.json', {
       'key': k,
       'returnSpeedLimit': 'true',
@@ -82,60 +101,12 @@ class TomTomSpeedLimit {
     }
   }
 
-  DateTime? get blockedUntil => _blockedUntil;
-
-  /// Bỏ chặn tạm thời (sau lỗi 429 / 401) để người dùng thử lại thủ công. Không vượt được hạn mức ngày.
-  void resetBlock() => _blockedUntil = null;
-
-  /// Hệ số "giãn nhịp" theo mức đã dùng trong ngày: dùng càng nhiều thì app hỏi càng thưa,
-  /// để hạn mức (2.500/ngày) không cạn giữa buổi. Nhân vào khoảng cách giữa hai lần hỏi.
-  double get pace {
-    if (usedToday < 700) return 1.0;
-    if (usedToday < 1400) return 1.6;
-    if (usedToday < 2000) return 2.5;
-    return 4.0;
-  }
-
-  bool get available =>
-      enabled &&
-      usedToday < dailyCap &&
-      (_blockedUntil == null || DateTime.now().isAfter(_blockedUntil!));
-
-  Future<void> load() async {
-    try {
-      _p = await SharedPreferences.getInstance();
-      _rollDay();
-    } catch (_) {}
-  }
-
-  String _today() {
-    final n = DateTime.now();
-    return '${n.year}-${n.month}-${n.day}';
-  }
-
-  void _rollDay() {
-    final today = _today();
-    if (_day == today) return;
-    _day = today;
-    final p = _p;
-    usedToday = (p != null && p.getString('tt_day') == today) ? (p.getInt('tt_count') ?? 0) : 0;
-  }
-
-  void _count() {
-    _rollDay();
-    usedToday++;
-    final p = _p;
-    if (p != null) {
-      p.setString('tt_day', _day);
-      p.setInt('tt_count', usedToday);
-    }
-  }
-
   /// limit = null nếu TomTom không có giới hạn cho đoạn đường này; ném lỗi nếu gọi thất bại.
-  Future<LimitHit> fetch(double lat, double lon, {double? heading}) async {
-    _count();
+  Future<LimitHit> fetch(double lat, double lon, {double? heading, bool retry = true}) async {
+    final k = pick();
+    counters.add(k);
     final params = <String, String>{
-      'key': key,
+      'key': k,
       'returnSpeedLimit': 'true',
       'radius': '50',
     };
@@ -145,11 +116,14 @@ class TomTomSpeedLimit {
     final res = await _client.get(uri).timeout(const Duration(seconds: 4));
 
     if (res.statusCode == 429) {
-      _blockedUntil = DateTime.now().add(const Duration(minutes: 30));
+      block(k, const Duration(minutes: 30));
+      // còn key khác dùng được thì thử lại ngay bằng key đó
+      if (retry && hasOtherUsable(k)) return fetch(lat, lon, heading: heading, retry: false);
       throw Exception('HTTP 429 (quá giới hạn yêu cầu)');
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      _blockedUntil = DateTime.now().add(const Duration(hours: 6));
+      block(k, const Duration(hours: 6));
+      if (retry && hasOtherUsable(k)) return fetch(lat, lon, heading: heading, retry: false);
       throw Exception('HTTP ${res.statusCode} (key sai hoặc hết hạn mức)');
     }
     if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');

@@ -28,11 +28,15 @@ class AppSettings extends ChangeNotifier {
   MapTheme mapTheme = MapTheme.dark;
   double volume = 1.0;
 
-  /// Key TomTom do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
-  String tomtomKey = '';
+  /// Danh sách key TomTom do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
+  List<String> tomtomKeys = [];
+  int tomtomActive = 0; // vị trí key đang chọn trong danh sách
+  bool tomtomAuto = true; // tự chuyển key khác khi key đang dùng hết lượt / bị lỗi
 
-  /// Key (access token) Mapbox do người dùng nhập trong app (ưu tiên hơn key đóng gói sẵn trong bản build).
-  String mapboxKey = '';
+  /// Danh sách key (access token) Mapbox do người dùng nhập trong app.
+  List<String> mapboxKeys = [];
+  int mapboxActive = 0;
+  bool mapboxAuto = true;
 
   /// Hạn mức yêu cầu Mapbox mỗi tháng (app tự dừng ở 95%).
   int mapboxMonthlyCap = 10000;
@@ -68,8 +72,12 @@ class AppSettings extends ChangeNotifier {
       final mt = p.getInt('mapTheme') ?? MapTheme.dark.index;
       mapTheme = MapTheme.values[(mt < 0 || mt >= MapTheme.values.length) ? MapTheme.dark.index : mt];
       volume = p.getDouble('volume') ?? volume;
-      tomtomKey = (p.getString('tomtomKey') ?? '').trim();
-      mapboxKey = (p.getString('mapboxKey') ?? '').trim();
+      tomtomKeys = _loadKeys(p, 'tomtomKeys', 'tomtomKey');
+      tomtomActive = p.getInt('tomtomActive') ?? 0;
+      tomtomAuto = p.getBool('tomtomAuto') ?? true;
+      mapboxKeys = _loadKeys(p, 'mapboxKeys', 'mapboxKey');
+      mapboxActive = p.getInt('mapboxActive') ?? 0;
+      mapboxAuto = p.getBool('mapboxAuto') ?? true;
       mapboxMonthlyCap = p.getInt('mapboxMonthlyCap') ?? mapboxMonthlyCap;
       final ls = p.getInt('limitSource') ?? 0;
       limitSource = LimitSource.values[(ls < 0 || ls >= LimitSource.values.length) ? 0 : ls];
@@ -78,6 +86,19 @@ class AppSettings extends ChangeNotifier {
     } catch (_) {
       // dùng giá trị mặc định
     }
+  }
+
+  /// Đọc danh sách key; nếu chưa có danh sách thì chuyển key đơn của phiên bản cũ (nếu có) thành danh sách một key.
+  static List<String> _loadKeys(SharedPreferences p, String listKey, String oldKey) {
+    final l = p.getStringList(listKey);
+    if (l != null) {
+      return [
+        for (final k in l)
+          if (k.trim().isNotEmpty) k.trim(),
+      ];
+    }
+    final old = (p.getString(oldKey) ?? '').trim();
+    return old.isEmpty ? <String>[] : <String>[old];
   }
 
   void update(void Function() change) {
@@ -104,8 +125,12 @@ class AppSettings extends ChangeNotifier {
       await p.setBool('prefetchAhead', prefetchAhead);
       await p.setInt('mapTheme', mapTheme.index);
       await p.setDouble('volume', volume);
-      await p.setString('tomtomKey', tomtomKey);
-      await p.setString('mapboxKey', mapboxKey);
+      await p.setStringList('tomtomKeys', tomtomKeys);
+      await p.setInt('tomtomActive', tomtomActive);
+      await p.setBool('tomtomAuto', tomtomAuto);
+      await p.setStringList('mapboxKeys', mapboxKeys);
+      await p.setInt('mapboxActive', mapboxActive);
+      await p.setBool('mapboxAuto', mapboxAuto);
       await p.setInt('mapboxMonthlyCap', mapboxMonthlyCap);
       await p.setInt('limitSource', limitSource.index);
       await p.setBool('useOffline', useOffline);
