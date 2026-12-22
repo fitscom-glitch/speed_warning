@@ -242,7 +242,10 @@ class _CameraListScreenState extends State<CameraListScreen> {
                       style: const TextStyle(fontSize: 12, color: AppColors.textDim),
                     ),
                     const SizedBox(height: 10),
-                    Row(
+                    // Wrap: màn hình hẹp hoặc chữ lớn thì nút xuống dòng thay vì tràn ra ngoài màn hình
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         FilledButton.icon(
                           onPressed: t.updatingCameras ? null : _update,
@@ -255,7 +258,6 @@ class _CameraListScreenState extends State<CameraListScreen> {
                               : const Icon(Icons.refresh),
                           label: const Text('Cập nhật danh sách'),
                         ),
-                        const SizedBox(width: 8),
                         OutlinedButton.icon(
                           onPressed: _import,
                           icon: const Icon(Icons.upload_file),
