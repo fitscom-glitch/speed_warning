@@ -23,6 +23,18 @@ jobs:
           channel: stable
           cache: true
 
+      # Lưu cache Gradle (thư viện Android Gradle Plugin...) để các lần build sau không phải tải lại từ Maven Central,
+      # tránh lỗi HTTP 429 (Too Many Requests) khi máy chủ GitHub bị Maven Central giới hạn tốc độ
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-flutter3.27.4-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-flutter3.27.4-
+
       # Repo chỉ chứa lib/, pubspec.yaml...; thư mục android/ được sinh ở đây
       - name: Generate Android project
         run: |
@@ -62,7 +74,22 @@ jobs:
           TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
           MAPBOX_API_KEY: ${{ secrets.MAPBOX_API_KEY }}
         # --build-number = versionCode: tăng dần theo số lần chạy workflow, để Android cho cài đè bản mới
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY" --dart-define=MAPBOX_KEY="$MAPBOX_API_KEY"
+        # Lỗi tải thư viện từ mạng (429 / không kết nối được Maven) thì chờ rồi thử lại tối đa 4 lần;
+        # lỗi khác (lỗi biên dịch...) thì dừng ngay, không thử lại.
+        run: |
+          for i in 1 2 3 4; do
+            if flutter build apk --release --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=TOMTOM_KEY="$TOMTOM_API_KEY" --dart-define=MAPBOX_KEY="$MAPBOX_API_KEY" 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if ! grep -qE "Received status code (429|5[0-9][0-9])|Could not GET|Could not resolve|downloading artifacts from the network" build.log; then
+              echo "::error::Build lỗi không phải do tải thư viện từ mạng, không thử lại."
+              exit 1
+            fi
+            echo "::warning::Lần $i lỗi khi tải thư viện (thường là Maven Central trả 429), chờ $((45 * i)) giây rồi thử lại"
+            sleep $((45 * i))
+          done
+          echo "::error::Đã thử 4 lần nhưng vẫn không tải được thư viện. Hãy chạy lại workflow sau vài phút."
+          exit 1
 
       - name: Kiểm tra APK được ký bằng khoá cố định
         run: |
