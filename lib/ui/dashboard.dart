@@ -59,19 +59,23 @@ class DashboardPanel extends StatelessWidget {
         builder: (context, c) {
           final innerW = c.maxWidth - left - right;
           final innerH = c.maxHeight - top - bottom;
-          final wide = landscape && c.maxWidth >= 640;
+          // Có bản đồ: thông báo camera nổi trên bản đồ (xem CameraOverlay), bảng này chỉ còn đồng hồ nên gọn hơn.
+          // Không có bản đồ: thẻ camera vẫn nằm trong bảng như cũ.
+          final showCamera = fullScreen;
+          final wide = showCamera && landscape && c.maxWidth >= 640;
           final gauge = _gaugeSize(innerW, innerH, wide);
 
           final speedBlock = _SpeedBlock(tracker: t, gauge: gauge, width: wide ? innerW / 2 : innerW);
           final infoBlock = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _CameraCard(
-                cam: t.nextCamera,
-                units: t.units,
-                overMph: t.overMph,
-                speedMph: t.speedMph,
-              ),
+              if (showCamera)
+                _CameraCard(
+                  cam: t.nextCamera,
+                  units: t.units,
+                  overMph: t.overMph,
+                  speedMph: t.speedMph,
+                ),
             ],
           );
 
@@ -95,8 +99,10 @@ class DashboardPanel extends StatelessWidget {
                   )
                 else ...[
                   speedBlock,
-                  const SizedBox(height: 14),
-                  infoBlock,
+                  if (showCamera) ...[
+                    const SizedBox(height: 14),
+                    infoBlock,
+                  ],
                 ],
               ],
             ),
@@ -293,18 +299,42 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
+/// Thông báo camera phía trước nổi trên bản đồ: chỉ hiện khi có camera phía trước, đi qua thì tự ẩn.
+/// Đặt trong Stack của màn hình chính, ngay dưới thanh trên cùng; không chặn thao tác chạm lên bản đồ.
+class CameraOverlay extends StatelessWidget {
+  const CameraOverlay({super.key, required this.tracker});
+
+  final Tracker tracker;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tracker;
+    return IgnorePointer(
+      child: _CameraCard(
+        cam: t.nextCamera,
+        units: t.units,
+        overMph: t.overMph,
+        speedMph: t.speedMph,
+        floating: true,
+      ),
+    );
+  }
+}
+
 class _CameraCard extends StatelessWidget {
   const _CameraCard({
     required this.cam,
     required this.units,
     required this.overMph,
     required this.speedMph,
+    this.floating = false,
   });
 
   final NearbyCamera? cam;
   final Units units;
   final double? overMph;
   final double speedMph;
+  final bool floating; // true: nổi trên bản đồ (không hiện thẻ "không có camera", có đổ bóng)
 
   // Camera San José (AB 645): hiện mức phạt dự kiến theo tốc độ đang chạy
   String _fineLine() {
@@ -330,7 +360,9 @@ class _CameraCard extends StatelessWidget {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       child: c == null
-          ? Container(
+          ? (floating
+              ? const SizedBox.shrink(key: ValueKey('none'))
+              : Container(
               key: const ValueKey('idle'),
               constraints: const BoxConstraints(minHeight: 68),
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -351,7 +383,7 @@ class _CameraCard extends StatelessWidget {
                   ),
                 ],
               ),
-            )
+            ))
           : _active(c),
     );
   }
@@ -361,11 +393,15 @@ class _CameraCard extends StatelessWidget {
     final color = red ? const Color(0xFFFF7043) : AppColors.warn;
     return Container(
       key: ValueKey(c.camera.id),
+      margin: floating ? const EdgeInsets.fromLTRB(12, 8, 12, 0) : null,
       constraints: const BoxConstraints(minHeight: 68),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(18),
+        boxShadow: floating
+            ? const [BoxShadow(color: Color(0x99000000), blurRadius: 14, offset: Offset(0, 4))]
+            : null,
       ),
       child: Row(
         children: [

@@ -168,7 +168,15 @@ class _HomePageState extends State<HomePage> {
                       top: 0,
                       left: 0,
                       width: box.maxWidth * 11 / 20,
-                      child: SafeArea(bottom: false, right: false, child: header),
+                      child: SafeArea(
+                        bottom: false,
+                        right: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [header, CameraOverlay(tracker: tracker)],
+                        ),
+                      ),
                     ),
                   ],
                 );
@@ -191,7 +199,14 @@ class _HomePageState extends State<HomePage> {
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: SafeArea(bottom: false, child: header),
+                    child: SafeArea(
+                      bottom: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [header, CameraOverlay(tracker: tracker)],
+                      ),
+                    ),
                   ),
                 ],
               );

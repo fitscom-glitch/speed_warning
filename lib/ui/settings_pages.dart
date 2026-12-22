@@ -361,7 +361,8 @@ class AboutPage extends StatelessWidget {
         SettingsGroup(
           title: 'Phiên bản',
           children: [
-            settingsHint('Phiên bản $kAppVersion (build $kAppBuild)', top: 8, bottom: 8),
+            settingsHint('Phiên bản $kAppVersion (build $kAppBuild)', top: 8, bottom: 4),
+            settingsHint('Tác giả: Trung Nguyễn', top: 0, bottom: 8),
           ],
         ),
       ],
