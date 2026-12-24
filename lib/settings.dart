@@ -51,6 +51,10 @@ class AppSettings extends ChangeNotifier {
   /// nhưng dữ liệu OpenStreetMap có thể kém chính xác hơn.
   bool offlineFirst = false;
 
+  /// Cửa sổ nổi (hiển thị trên ứng dụng khác) khi chuyển sang app khác, vd. Google Maps.
+  bool floatingOverlay = false;
+  int overlaySize = 1; // 0 nhỏ, 1 vừa, 2 lớn
+
   SharedPreferences? _p;
 
   Future<void> load() async {
@@ -83,6 +87,8 @@ class AppSettings extends ChangeNotifier {
       limitSource = LimitSource.values[(ls < 0 || ls >= LimitSource.values.length) ? 0 : ls];
       useOffline = p.getBool('useOffline') ?? useOffline;
       offlineFirst = p.getBool('offlineFirst') ?? offlineFirst;
+      floatingOverlay = p.getBool('floatingOverlay') ?? floatingOverlay;
+      overlaySize = p.getInt('overlaySize') ?? overlaySize;
     } catch (_) {
       // dùng giá trị mặc định
     }
@@ -135,6 +141,8 @@ class AppSettings extends ChangeNotifier {
       await p.setInt('limitSource', limitSource.index);
       await p.setBool('useOffline', useOffline);
       await p.setBool('offlineFirst', offlineFirst);
+      await p.setBool('floatingOverlay', floatingOverlay);
+      await p.setInt('overlaySize', overlaySize);
     } catch (_) {}
   }
 }

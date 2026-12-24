@@ -14,6 +14,8 @@ perms = [
     "POST_NOTIFICATIONS",
     "VIBRATE",
     "WAKE_LOCK",
+    "SYSTEM_ALERT_WINDOW",  # cửa sổ nổi (flutter_overlay_window)
+    "FOREGROUND_SERVICE_SPECIAL_USE",
 ]
 add = "".join(
     f'    <uses-permission android:name="android.permission.{x}"/>\n'
@@ -32,6 +34,19 @@ if "TTS_SERVICE" not in s:
         )
 
 s = re.sub(r'android:label="[^"]*"', 'android:label="Cảnh báo tốc độ"', s, count=1)
+
+# Dịch vụ của cửa sổ nổi (flutter_overlay_window): plugin không tự khai báo, phải thêm tay
+overlay_service = (
+    '        <service android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"\n'
+    '            android:exported="false"\n'
+    '            android:foregroundServiceType="specialUse">\n'
+    '            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"\n'
+    '                android:value="Hiển thị tốc độ, giới hạn và camera trong cửa sổ nổi"/>\n'
+    '        </service>\n'
+)
+if "OverlayService" not in s:
+    s = s.replace("</application>", overlay_service + "    </application>", 1)
+
 p.write_text(s, encoding="utf-8")
 print("Patched", p)
 

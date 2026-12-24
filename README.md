@@ -25,6 +25,16 @@ Dùng `flutter_map` với ô bản đồ OpenStreetMap, không cần cấu hình
 Máy chủ ô công cộng của OSM chỉ nên dùng cho mức độ nhẹ (xem tile usage policy của OSM);
 nếu phát hành rộng rãi hãy đổi `urlTemplate` trong `lib/ui/map_view.dart` sang nhà cung cấp ô riêng.
 
+## Cửa sổ nổi (dùng song song với Google Maps)
+Khi bạn chuyển sang app khác (Google Maps, màn hình launcher...), app hiện một cửa sổ nhỏ nổi phía trên: tốc độ, biển giới hạn và camera phía trước.
+GPS, giọng đọc và cảnh báo vẫn chạy ở app chính nên cảnh báo bằng giọng nói không đổi.
+1. **Cài đặt → Hiển thị & bản đồ → Cửa sổ nổi**: bật công tắc, rồi cấp quyền **Hiển thị trên ứng dụng khác** cho app (màn hình hệ thống tự mở).
+2. Mở app một lần cho cửa sổ nổi khởi động, sau đó bấm Home hoặc mở Google Maps: cửa sổ hiện ở góc phải trên. Kéo để đổi chỗ, kéo xuống ô ✕ ở đáy màn hình để tắt.
+3. Chọn cỡ Nhỏ / Vừa / Lớn trong cùng mục (màn hình ô tô thường cần cỡ Lớn).
+Kỹ thuật: dùng plugin `flutter_overlay_window` (quyền `SYSTEM_ALERT_WINDOW`, dịch vụ nền `specialUse`; `tool/patch_android.py` tự thêm vào AndroidManifest).
+Dịch vụ được bật sẵn khi app đang hiện (cửa sổ ẩn) vì Android 12+ không cho bật dịch vụ nền từ lúc app đã ra nền. Cửa sổ nổi chạy trong bộ máy Flutter thứ hai nên tốn thêm RAM.
+Chưa có: chạm vào cửa sổ để mở lại app (mở bằng launcher / đa nhiệm).
+
 ## Giới hạn tốc độ từ TomTom (tuỳ chọn, khuyến nghị)
 Không có key thì app dùng OpenStreetMap; có key thì ưu tiên TomTom, lỗi hoặc hết hạn mức tự quay về OSM.
 1. Đăng ký tại https://developer.tomtom.com → tạo ứng dụng, lấy API key

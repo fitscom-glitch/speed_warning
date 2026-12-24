@@ -9,6 +9,7 @@ import 'api_keys_page.dart';
 import 'camera_list_screen.dart';
 import 'limit_diag_screen.dart';
 import 'limit_points_screen.dart';
+import 'overlay_settings.dart';
 import 'settings_widgets.dart';
 import 'theme.dart';
 
@@ -146,6 +147,7 @@ class DisplayPage extends StatelessWidget {
             ),
           ],
         ),
+        OverlaySettingsGroup(settings: s),
       ],
     );
   }

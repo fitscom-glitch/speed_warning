@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'overlay_bridge.dart';
 import 'settings.dart';
 import 'tracker.dart';
 import 'ui/camera_list_screen.dart';
 import 'ui/dashboard.dart';
 import 'ui/trip_sheet.dart';
 import 'ui/map_view.dart';
+import 'ui/overlay_view.dart';
 import 'ui/settings_sheet.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -25,6 +27,13 @@ Future<void> main() async {
   final settings = AppSettings();
   await settings.load();
   runApp(SpeedWarningApp(settings: settings));
+}
+
+/// Điểm vào của cửa sổ nổi: plugin flutter_overlay_window chạy hàm này trong một bộ máy Flutter riêng.
+@pragma('vm:entry-point')
+void overlayMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const OverlayApp());
 }
 
 class SpeedWarningApp extends StatelessWidget {
@@ -52,6 +61,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final Tracker tracker = Tracker(widget.settings);
+  late final OverlayBridge _overlay = OverlayBridge(tracker, widget.settings);
   int _seenNotice = 0;
 
   @override
@@ -60,6 +70,7 @@ class _HomePageState extends State<HomePage> {
     WakelockPlus.enable();
     tracker.addListener(_onTracker);
     tracker.start();
+    _overlay.start();
   }
 
   // Có camera mới trong dữ liệu chính thức của thành phố: hiện thanh thông báo
@@ -93,6 +104,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     tracker.removeListener(_onTracker);
+    _overlay.dispose();
     tracker.dispose();
     WakelockPlus.disable();
     super.dispose();
