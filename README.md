@@ -25,6 +25,10 @@ Dùng `flutter_map` với ô bản đồ OpenStreetMap, không cần cấu hình
 Máy chủ ô công cộng của OSM chỉ nên dùng cho mức độ nhẹ (xem tile usage policy của OSM);
 nếu phát hành rộng rãi hãy đổi `urlTemplate` trong `lib/ui/map_view.dart` sang nhà cung cấp ô riêng.
 
+## Thoát app
+- Nút **Home** hoặc chuyển sang app khác: app vẫn chạy nền (GPS, cảnh báo, cửa sổ nổi) để dùng song song với Google Maps.
+- **Back / vuốt thoát** ở trang chính: hiện hộp thoại *Thoát ứng dụng?*. Chọn **Thoát** thì đóng cửa sổ nổi, dừng GPS + dịch vụ nền + giọng đọc, nhả khoá màn hình và tắt hẳn tiến trình; chọn **Ở lại** để tiếp tục.
+
 ## Cửa sổ nổi (dùng song song với Google Maps)
 Khi bạn chuyển sang app khác (Google Maps, màn hình launcher...), app hiện một cửa sổ nhỏ nổi phía trên: tốc độ, biển giới hạn và camera phía trước.
 GPS, giọng đọc và cảnh báo vẫn chạy ở app chính nên cảnh báo bằng giọng nói không đổi.

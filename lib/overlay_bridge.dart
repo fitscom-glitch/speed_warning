@@ -22,15 +22,14 @@ class OverlayBridge with WidgetsBindingObserver {
   final Tracker tracker;
   final AppSettings settings;
 
-  // kích thước cửa sổ theo cỡ nhỏ / vừa / lớn (dp); cỡ nhỏ = 2 lần cỡ lớn của các bản trước (400 × 170)
-  static const _w = [800, 1000, 1200];
-  static const _h = [340, 425, 510];
+  // Kích thước cửa sổ nổi theo cỡ nhỏ / vừa / lớn. Plugin nhận kích thước theo ĐIỂM ẢNH (px), không phải dp
+  // (đã đối chiếu với ảnh chụp màn hình). Cỡ nhỏ = 2 lần cỡ lớn của các bản trước (400 × 170 px).
+  static const _w = [800, 1000, 1200]; // px, áp dụng cho màn hình đủ rộng (máy tính bảng, màn hình ô tô)
+  static const _wFrac = [0.55, 0.72, 0.90]; // trần theo bề rộng màn hình, để điện thoại không bị tràn
+  static const _aspect = 0.425; // cao / rộng (340 / 800)
 
-  /// Kích thước màn hình theo dp.
-  static Size _screenDp() {
-    final v = WidgetsBinding.instance.platformDispatcher.views.first;
-    return v.physicalSize / v.devicePixelRatio;
-  }
+  /// Kích thước màn hình theo px.
+  static Size _screenPx() => WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
 
   bool _background = false; // app đang ở nền (người dùng đang ở app khác)
   bool _visible = false; // cửa sổ nổi đang hiện
@@ -109,9 +108,14 @@ class OverlayBridge with WidgetsBindingObserver {
       if (_background) return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
       final v = settings.overlaySize;
       final i = v < 0 ? 0 : (v > 2 ? 2 : v);
-      // màn hình nhỏ (điện thoại): thu theo tỉ lệ để cửa sổ không vượt quá 95% bề rộng và 60% chiều cao
-      final sc = _screenDp();
-      final k = math.min(1.0, math.min(0.95 * sc.width / _w[i], 0.6 * sc.height / _h[i]));
+      // màn hình hẹp (điện thoại): giới hạn theo tỉ lệ bề rộng màn hình; chiều cao không quá 60% màn hình
+      final sc = _screenPx();
+      var w = math.min(_w[i].toDouble(), sc.width * _wFrac[i]);
+      var h = w * _aspect;
+      if (h > sc.height * 0.6) {
+        h = sc.height * 0.6;
+        w = h / _aspect;
+      }
       await FlutterOverlayWindow.showOverlay(
         enableDrag: true,
         overlayTitle: 'Cảnh báo tốc độ',
@@ -119,8 +123,8 @@ class OverlayBridge with WidgetsBindingObserver {
         flag: OverlayFlag.defaultFlag, // cửa sổ không giành bàn phím, chạm ra ngoài vẫn xuống app bên dưới
         alignment: OverlayAlignment.topRight,
         positionGravity: PositionGravity.none,
-        width: (_w[i] * k).round(),
-        height: (_h[i] * k).round(),
+        width: w.round(),
+        height: h.round(),
         dismissConfig: const OverlayDismissConfig(),
       );
       _shownSize = settings.overlaySize;

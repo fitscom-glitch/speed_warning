@@ -1,3 +1,5 @@
+import 'dart:io' show exit;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -63,6 +65,7 @@ class _HomePageState extends State<HomePage> {
   late final Tracker tracker = Tracker(widget.settings);
   late final OverlayBridge _overlay = OverlayBridge(tracker, widget.settings);
   int _seenNotice = 0;
+  bool _closed = false; // đã thoát hẳn (dọn dẹp xong), tránh dọn dẹp lần hai trong dispose
 
   @override
   void initState() {
@@ -101,12 +104,50 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  // Back (vuốt thoát) ở trang chính: hỏi xác nhận. Nút Home thì app vẫn chạy nền như cũ để cảnh báo khi dùng app khác.
+  Future<void> _confirmQuit() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Thoát ứng dụng?'),
+        content: const Text('Theo dõi tốc độ, cảnh báo camera và cửa sổ nổi sẽ dừng hẳn.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Ở lại')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Thoát')),
+        ],
+      ),
+    );
+    if (ok == true) await _quit();
+  }
+
+  /// Thoát hoàn toàn: đóng cửa sổ nổi, dừng GPS + dịch vụ nền + giọng đọc, nhả khoá màn hình rồi tắt tiến trình.
+  Future<void> _quit() async {
+    _closed = true;
+    tracker.removeListener(_onTracker);
+    try {
+      await _overlay.dispose();
+    } catch (_) {}
+    try {
+      tracker.dispose();
+    } catch (_) {}
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+    try {
+      await SystemNavigator.pop();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    exit(0);
+  }
+
   @override
   void dispose() {
-    tracker.removeListener(_onTracker);
-    _overlay.dispose();
-    tracker.dispose();
-    WakelockPlus.disable();
+    if (!_closed) {
+      tracker.removeListener(_onTracker);
+      _overlay.dispose();
+      tracker.dispose();
+      WakelockPlus.disable();
+    }
     super.dispose();
   }
 
@@ -116,7 +157,12 @@ class _HomePageState extends State<HomePage> {
       listenable: Listenable.merge([tracker, widget.settings]),
       builder: (context, _) {
         final showMap = widget.settings.showMap;
-        return Scaffold(
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _confirmQuit();
+          },
+          child: Scaffold(
           body: LayoutBuilder(
             builder: (context, box) {
               final land = box.maxWidth > box.maxHeight;
@@ -223,6 +269,7 @@ class _HomePageState extends State<HomePage> {
                 ],
               );
             },
+          ),
           ),
         );
       },
