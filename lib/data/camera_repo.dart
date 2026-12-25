@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../geo.dart';
 import '../models.dart';
+import 'ca_cameras.dart';
 import 'overpass.dart';
 import 'sanjose_cameras.dart';
 
@@ -21,6 +22,9 @@ class CameraRepository {
 
   /// Nguồn chính thức của thành phố San José (chỉ tải khi đang ở khu vực đó).
   final SanJoseCameras sanJose = SanJoseCameras();
+
+  /// Toàn bộ camera California (OSM) tải về máy, tách riêng với danh sách San José.
+  final CaCameras ca = CaCameras();
 
   Future<void> loadLocal() async {
     try {
@@ -42,6 +46,7 @@ class CameraRepository {
     }
     await _loadUser();
     await _loadOsm();
+    await ca.load();
     await sanJose.list.ensureLoaded();
     await sanJose.loadCache();
   }
@@ -92,7 +97,7 @@ class CameraRepository {
   /// camera OSM đã tải, camera tự thêm và camera đi kèm app.
   List<Camera> offlineNearby(double lat, double lon, {double radiusM = 4000}) {
     final out = <Camera>[...sanJose.offlineNearby(lat, lon, radiusM)];
-    for (final c in [..._user, ..._osmCache, ..._local]) {
+    for (final c in [..._user, ..._osmCache, ...ca.near(lat, lon, radiusM), ..._local]) {
       if (distanceM(lat, lon, c.lat, c.lon) > radiusM) continue;
       final dup = out.any((o) => o.kind == c.kind && distanceM(o.lat, o.lon, c.lat, c.lon) < 40);
       if (!dup) out.add(c);
@@ -206,6 +211,9 @@ class CameraRepository {
     } catch (_) {
       // Không có mạng: dùng camera OSM đã tải trước đây
       result.addAll(_near(_osmCache, lat, lon, radiusM.toDouble()));
+      for (final c in ca.near(lat, lon, radiusM.toDouble())) {
+        if (!result.any((r) => r.kind == c.kind && distanceM(r.lat, r.lon, c.lat, c.lon) < 40)) result.add(c);
+      }
     }
     // Dữ liệu chính thức của thành phố được ưu tiên: thay thế điểm OSM trùng (<40 m)
     try {
@@ -254,7 +262,7 @@ class CameraRepository {
     return c.kind == CameraKind.redLight ? 'Camera đèn đỏ' : 'Camera tốc độ';
   }
 
-  List<CameraEntry> listAll(List<Camera> osmNearby) {
+  List<CameraEntry> listAll(List<Camera> osmNearby, {double? lat, double? lon}) {
     final out = <CameraEntry>[];
     final official = sanJose.official;
     for (final c in official) {
@@ -304,6 +312,16 @@ class CameraRepository {
     for (final c in [..._osmCache, ...osmNearby]) {
       if (!c.id.startsWith('osm_') || dup(c)) continue;
       out.add(CameraEntry(camera: c, kind: c.kind, title: _titleOf(c), source: 'OpenStreetMap'));
+    }
+    // Camera California đã tải về máy: chỉ liệt kê trong 30 km quanh vị trí hiện tại (tối đa 300) để danh sách gọn
+    if (lat != null && lon != null) {
+      var n = 0;
+      for (final c in ca.near(lat, lon, 30000)) {
+        if (n >= 300) break;
+        if (dup(c)) continue;
+        out.add(CameraEntry(camera: c, kind: c.kind, title: _titleOf(c), source: 'California (offline)'));
+        n++;
+      }
     }
     return out;
   }

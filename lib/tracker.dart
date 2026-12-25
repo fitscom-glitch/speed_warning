@@ -170,6 +170,7 @@ class Tracker extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     settings.removeListener(_onSettings);
+    camRepo.ca.removeListener(notifyListeners);
     _sub?.cancel();
     _watchdog?.cancel();
     limitRepo.store.flush();
@@ -228,6 +229,7 @@ class Tracker extends ChangeNotifier {
     if (!_inited) {
       _inited = true;
       await camRepo.loadLocal();
+      camRepo.ca.addListener(notifyListeners); // tiến độ tải camera California hiện trong Cài đặt
       camRepo.sanJose.list.onChanged = _onCamListChanged;
       camRepo.sanJose.onNewCameras = _onNewCameras;
       // đánh dấu ngay mọi camera đã biết (danh sách offline, bản lưu trong máy) — không cần mạng, không cần GPS
@@ -730,7 +732,7 @@ class Tracker extends ChangeNotifier {
   // ---------------------------------------------------------------- Danh sách camera
 
   /// Danh sách camera cho màn hình "Danh sách camera".
-  List<CameraEntry> cameraEntries() => camRepo.listAll(cameras);
+  List<CameraEntry> cameraEntries() => camRepo.listAll(cameras, lat: pos?.latitude, lon: pos?.longitude);
 
   /// Cập nhật danh sách mới: tải lại dữ liệu chính thức San José + định vị lại danh sách theo tên đường.
   Future<String> updateCameraList() async {

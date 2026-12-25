@@ -142,6 +142,9 @@ Danh sách camera trong 14 ngày. Lần tải đầu tiên chỉ ghi nhớ, khô
   (chọn đường gần nhất; đường dân cư California chưa ghi thì ước tính 25 mph, hiển thị dấu `~`).
 - Camera: OSM (`highway=speed_camera`, `enforcement=*`) + danh sách riêng `assets/cameras_ca.json`:
   `[{"name":"...", "lat":37.77, "lon":-122.42, "type":"speed"}]` (`type`: `speed` | `redlight`).
+- Camera California offline: Cài đặt → Camera tốc độ → *Camera California (offline)* → *Tải camera California* tải toàn bộ camera OSM
+  (`highway=speed_camera`, `enforcement=maxspeed|average_speed|traffic_signals`) trong bang về máy (file `ca_cameras.json` trong thư mục riêng của app),
+  dùng khi mất mạng. Tách riêng với danh sách San José; trùng vị trí (< 40 m) thì San José được ưu tiên.
 - Camera San José: khi bạn ở khu vực San José, app tự tải lớp dữ liệu công khai
   `DOT.SpeedSafetyCameras` của Sở Giao thông thành phố (geo.sanjoseca.gov, ArcGIS REST), nhớ 6 giờ,
   ưu tiên hơn điểm OSM trùng. Trạng thái tải hiện trong Cài đặt → Camera tốc độ.

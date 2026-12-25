@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
@@ -21,9 +22,15 @@ class OverlayBridge with WidgetsBindingObserver {
   final Tracker tracker;
   final AppSettings settings;
 
-  // kích thước cửa sổ theo cỡ nhỏ / vừa / lớn (dp)
-  static const _w = [260, 320, 400];
-  static const _h = [110, 135, 170];
+  // kích thước cửa sổ theo cỡ nhỏ / vừa / lớn (dp); cỡ nhỏ = 2 lần cỡ lớn của các bản trước (400 × 170)
+  static const _w = [800, 1000, 1200];
+  static const _h = [340, 425, 510];
+
+  /// Kích thước màn hình theo dp.
+  static Size _screenDp() {
+    final v = WidgetsBinding.instance.platformDispatcher.views.first;
+    return v.physicalSize / v.devicePixelRatio;
+  }
 
   bool _background = false; // app đang ở nền (người dùng đang ở app khác)
   bool _visible = false; // cửa sổ nổi đang hiện
@@ -102,6 +109,9 @@ class OverlayBridge with WidgetsBindingObserver {
       if (_background) return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
       final v = settings.overlaySize;
       final i = v < 0 ? 0 : (v > 2 ? 2 : v);
+      // màn hình nhỏ (điện thoại): thu theo tỉ lệ để cửa sổ không vượt quá 95% bề rộng và 60% chiều cao
+      final sc = _screenDp();
+      final k = math.min(1.0, math.min(0.95 * sc.width / _w[i], 0.6 * sc.height / _h[i]));
       await FlutterOverlayWindow.showOverlay(
         enableDrag: true,
         overlayTitle: 'Cảnh báo tốc độ',
@@ -109,8 +119,8 @@ class OverlayBridge with WidgetsBindingObserver {
         flag: OverlayFlag.defaultFlag, // cửa sổ không giành bàn phím, chạm ra ngoài vẫn xuống app bên dưới
         alignment: OverlayAlignment.topRight,
         positionGravity: PositionGravity.none,
-        width: _w[i],
-        height: _h[i],
+        width: (_w[i] * k).round(),
+        height: (_h[i] * k).round(),
         dismissConfig: const OverlayDismissConfig(),
       );
       _shownSize = settings.overlaySize;

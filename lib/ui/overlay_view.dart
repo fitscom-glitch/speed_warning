@@ -71,7 +71,7 @@ class _OverlayViewState extends State<OverlayView> {
           ),
           child: Center(
             child: FittedBox(
-              fit: BoxFit.scaleDown,
+              fit: BoxFit.contain,
               child: Padding(
                 padding: const EdgeInsets.all(10),
                 child: Column(

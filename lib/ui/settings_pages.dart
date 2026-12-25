@@ -318,6 +318,31 @@ class CameraPage extends StatelessWidget {
           ],
         ),
         SettingsGroup(
+          title: 'Camera California (offline)',
+          children: [
+            settingsHint(
+              'Tải một lần toàn bộ camera tốc độ / đèn đỏ đã có trên OpenStreetMap trong bang California về máy để vẫn '
+              'cảnh báo khi mất mạng. Danh sách San José ở trên vẫn tách riêng và được ưu tiên khi trùng vị trí.',
+              top: 8,
+            ),
+            settingsHint(tracker.camRepo.ca.status, color: AppColors.accent),
+            if (tracker.camRepo.ca.message != null) settingsHint(tracker.camRepo.ca.message!),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: tracker.camRepo.ca.busy ? null : tracker.camRepo.ca.download,
+                icon: const Icon(Icons.cloud_download_outlined),
+                label: Text(tracker.camRepo.ca.cameras.isEmpty ? 'Tải camera California' : 'Cập nhật camera California'),
+              ),
+            ),
+            settingsHint(
+              'Dữ liệu © OpenStreetMap contributors (ODbL). Chỉ gồm camera cộng đồng đã ghi trên bản đồ nên có thể thiếu '
+              'so với thực tế; điểm "đề xuất" chưa lắp không được tính. Cần mạng một lần để tải.',
+              bottom: 8,
+            ),
+          ],
+        ),
+        SettingsGroup(
           title: 'San José (luật AB 645)',
           children: [
             settingsHint(
