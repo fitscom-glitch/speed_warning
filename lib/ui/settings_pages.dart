@@ -8,6 +8,7 @@ import '../tracker.dart';
 import 'api_keys_page.dart';
 import 'camera_list_screen.dart';
 import 'limit_diag_screen.dart';
+import 'ca_camera_list_screen.dart';
 import 'limit_points_screen.dart';
 import 'overlay_settings.dart';
 import 'settings_widgets.dart';
@@ -322,18 +323,27 @@ class CameraPage extends StatelessWidget {
           children: [
             settingsHint(
               'Tải một lần toàn bộ camera tốc độ / đèn đỏ đã có trên OpenStreetMap trong bang California về máy để vẫn '
-              'cảnh báo khi mất mạng. Danh sách San José ở trên vẫn tách riêng và được ưu tiên khi trùng vị trí.',
+              'cảnh báo khi mất mạng; xem từng vị trí và nhập thêm danh sách CSV / link trong "Danh sách camera California". '
+              'Danh sách San José ở trên vẫn tách riêng và được ưu tiên khi trùng vị trí.',
               top: 8,
             ),
             settingsHint(tracker.camRepo.ca.status, color: AppColors.accent),
             if (tracker.camRepo.ca.message != null) settingsHint(tracker.camRepo.ca.message!),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.tonalIcon(
-                onPressed: tracker.camRepo.ca.busy ? null : tracker.camRepo.ca.download,
-                icon: const Icon(Icons.cloud_download_outlined),
-                label: Text(tracker.camRepo.ca.cameras.isEmpty ? 'Tải camera California' : 'Cập nhật camera California'),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => openSettingsPage(context, (_) => CaCameraListScreen(tracker: tracker)),
+                  icon: const Icon(Icons.list_alt),
+                  label: const Text('Danh sách camera California'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: tracker.camRepo.ca.busy ? null : tracker.downloadCaCameras,
+                  icon: const Icon(Icons.cloud_download_outlined),
+                  label: Text(tracker.camRepo.ca.osmCount == 0 ? 'Tải từ OpenStreetMap' : 'Cập nhật từ OpenStreetMap'),
+                ),
+              ],
             ),
             settingsHint(
               'Dữ liệu © OpenStreetMap contributors (ODbL). Chỉ gồm camera cộng đồng đã ghi trên bản đồ nên có thể thiếu '

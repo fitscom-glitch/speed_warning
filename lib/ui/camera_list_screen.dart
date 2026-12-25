@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../geo.dart';
 import '../models.dart';
 import '../tracker.dart';
+import 'ca_camera_list_screen.dart';
 import 'theme.dart';
 
 enum _Filter { all, speed, redLight }
@@ -210,10 +211,16 @@ class _CameraListScreenState extends State<CameraListScreen> {
                 onSelected: (v) {
                   if (v == 'import') _import();
                   if (v == 'restore') _restore();
+                  if (v == 'ca') {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => CaCameraListScreen(tracker: t)),
+                    );
+                  }
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'import', child: Text('Thêm danh sách (CSV / link)')),
                   PopupMenuItem(value: 'restore', child: Text('Quay về danh sách gốc')),
+                  PopupMenuItem(value: 'ca', child: Text('Camera California (offline)')),
                 ],
               ),
             ],

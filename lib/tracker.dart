@@ -715,6 +715,15 @@ class Tracker extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Làm mới camera quanh vị trí hiện tại ngay (sau khi nhập hoặc tải danh sách camera mới).
+  Future<void> reloadCameras() => _refreshCamerasNow();
+
+  /// Tải toàn bộ camera California từ OpenStreetMap về máy rồi làm mới camera quanh vị trí hiện tại.
+  Future<void> downloadCaCameras() async {
+    await camRepo.ca.download();
+    await _refreshCamerasNow();
+  }
+
   Future<void> _refreshCamerasNow() async {
     final p = pos;
     if (p != null) {

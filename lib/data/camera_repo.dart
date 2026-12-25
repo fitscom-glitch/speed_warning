@@ -227,6 +227,11 @@ class CameraRepository {
       result.removeWhere((r) => distanceM(r.lat, r.lon, c.lat, c.lon) < 40);
       result.add(c);
     }
+    // Camera California do bạn nhập (camera OSM đã có trong kết quả mạng ở trên): thêm nếu chưa có camera cùng loại gần đó
+    for (final c in ca.near(lat, lon, radiusM.toDouble())) {
+      if (!CaCameras.isImported(c)) continue;
+      if (!result.any((r) => r.kind == c.kind && distanceM(r.lat, r.lon, c.lat, c.lon) < 40)) result.add(c);
+    }
     for (final c in _near(_local, lat, lon, radiusM.toDouble())) {
       final dup = result.any((r) => distanceM(r.lat, r.lon, c.lat, c.lon) < 30);
       if (!dup) result.add(c);
