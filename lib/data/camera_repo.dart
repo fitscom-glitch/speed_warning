@@ -324,7 +324,18 @@ class CameraRepository {
       for (final c in ca.near(lat, lon, 30000)) {
         if (n >= 300) break;
         if (dup(c)) continue;
-        out.add(CameraEntry(camera: c, kind: c.kind, title: _titleOf(c), source: 'California (offline)'));
+        final m = ca.metaOf(c);
+        final sub = [
+          if (m?.segment != null && m!.segment!.trim().isNotEmpty) m.segment!.trim(),
+          if (ca.cityOf(c) != null) ca.cityOf(c)!,
+        ].join(' • ');
+        out.add(CameraEntry(
+          camera: c,
+          kind: c.kind,
+          title: m?.street ?? _titleOf(c),
+          subtitle: sub.isEmpty ? null : sub,
+          source: 'California (offline)',
+        ));
         n++;
       }
     }

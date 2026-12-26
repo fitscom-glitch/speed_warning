@@ -25,6 +25,19 @@ Dùng `flutter_map` với ô bản đồ OpenStreetMap, không cần cấu hình
 Máy chủ ô công cộng của OSM chỉ nên dùng cho mức độ nhẹ (xem tile usage policy của OSM);
 nếu phát hành rộng rãi hãy đổi `urlTemplate` trong `lib/ui/map_view.dart` sang nhà cung cấp ô riêng.
 
+## Camera California / San José: danh sách, tìm kiếm, nhập từ file
+- **San José** (*Danh sách camera*): có ô tìm kiếm; *Thêm danh sách* nhận file CSV chọn từ máy, link hoặc nội dung dán vào.
+- **California** (*Danh sách camera California*): hiện tên đường, đoạn đường, khu vực, thành phố, giới hạn, trạng thái; tìm kiếm, lọc theo loại / thành phố,
+  sắp xếp **Gần nhất / Thành phố / Tên đường** (theo thành phố thì có tiêu đề từng thành phố kèm số camera).
+  Nhập CSV từ file trên máy, link hoặc dán nội dung. Cột nhận được: Latitude, Longitude (bắt buộc), City, Street, Segment_or_Location (hoặc Location),
+  Neighborhood_or_District, Speed_Limit, Status, Name, Type. Camera có Status *Under Construction* (đang thi công, dự kiến, đã gỡ) vẫn xem được trong danh sách
+  nhưng **không dùng để cảnh báo**. Camera tải từ OpenStreetMap không có thông tin thành phố nên nằm ở nhóm *Chưa rõ thành phố*.
+
+## Sao lưu & khôi phục toàn bộ dữ liệu
+Cài đặt → *Sao lưu & khôi phục*. **Xuất** tạo một file `.zip` gồm cài đặt, API key (tuỳ chọn), camera tự thêm, danh sách San José, camera California, kho giới hạn tốc độ,
+bộ đếm lượt dùng API và (tuỳ chọn) gói offline. **Nhập** chọn lại file đó: app cất vào hàng chờ rồi thoát; lần mở app kế tiếp dữ liệu được thay bằng nội dung file
+(áp dụng trước khi app đọc dữ liệu nên không bị ghi đè). File sao lưu có chứa API key nếu bạn chọn kèm, đừng chia sẻ cho người khác.
+
 ## Thoát app
 - Nút **Home** hoặc chuyển sang app khác: app vẫn chạy nền (GPS, cảnh báo, cửa sổ nổi) để dùng song song với Google Maps.
 - **Back / vuốt thoát** ở trang chính: hiện hộp thoại *Thoát ứng dụng?*. Chọn **Thoát** thì đóng cửa sổ nổi, dừng GPS + dịch vụ nền + giọng đọc, nhả khoá màn hình và tắt hẳn tiến trình; chọn **Ở lại** để tiếp tục.

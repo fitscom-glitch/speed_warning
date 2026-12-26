@@ -4,6 +4,7 @@ import '../config.dart';
 import '../settings.dart';
 import '../tracker.dart';
 import 'api_keys_page.dart';
+import 'backup_page.dart';
 import 'settings_pages.dart';
 import 'settings_widgets.dart';
 
@@ -80,6 +81,13 @@ class SettingsHomePage extends StatelessWidget {
           subtitle: '${s.cameraAlert ? "Cảnh báo bật" : "Cảnh báo tắt"} · OpenStreetMap, San José, danh sách riêng',
           color: const Color(0xFFFF7043),
           onTap: () => openSettingsPage(context, (_) => CameraPage(tracker: tracker)),
+        ),
+        SettingsNavTile(
+          icon: Icons.backup_outlined,
+          title: 'Sao lưu & khôi phục',
+          subtitle: 'Xuất / nhập toàn bộ dữ liệu ứng dụng ra file',
+          color: const Color(0xFF66BB6A),
+          onTap: () => openSettingsPage(context, (_) => BackupPage(tracker: tracker)),
         ),
         SettingsNavTile(
           icon: Icons.info_outline,

@@ -17,15 +17,52 @@ class CaImportResult {
   final int skipped;
 }
 
+/// Thông tin kèm theo camera nhập từ file: thành phố, tên đường, đoạn đường, khu vực, giới hạn, trạng thái.
+class CaMeta {
+  const CaMeta({this.city, this.street, this.segment, this.district, this.limit, this.status});
+
+  final String? city;
+  final String? street;
+  final String? segment;
+  final String? district;
+  final String? limit;
+  final String? status;
+
+  /// Camera chưa hoạt động (đang thi công, dự kiến, đã gỡ...) thì vẫn xem được trong danh sách nhưng không dùng để cảnh báo.
+  bool get active {
+    final s = (status ?? '').toLowerCase();
+    const off = ['construction', 'planned', 'proposed', 'removed', 'inactive', 'decommission', 'thi công', 'dự kiến'];
+    return !off.any(s.contains);
+  }
+
+  /// Nhãn trạng thái tiếng Việt cho các giá trị thường gặp.
+  String? get statusLabel {
+    final s = (status ?? '').trim();
+    if (s.isEmpty) return null;
+    final l = s.toLowerCase();
+    if (l.contains('issuing') || l.contains('ticket')) return 'Đang phạt';
+    if (l.contains('warning')) return 'Giai đoạn cảnh báo';
+    if (l.contains('construction')) return 'Đang thi công';
+    return s;
+  }
+}
+
+class _Item {
+  const _Item(this.cam, this.meta);
+  final Camera cam;
+  final CaMeta? meta;
+}
+
 class _Parsed {
-  _Parsed(this.cams, this.skipped);
-  final List<Camera> cams;
+  _Parsed(this.items, this.skipped);
+  final List<_Item> items;
   final int skipped;
 }
 
 /// Camera tốc độ / đèn đỏ của bang California lưu trong máy để dùng offline, gồm hai phần:
 ///  - tải từ OpenStreetMap (toàn bang, một lần; ODbL, © OpenStreetMap contributors);
-///  - danh sách do bạn nhập (CSV / link / JSON có toạ độ), giữ riêng nên không bị xoá khi cập nhật từ OSM.
+///  - danh sách do bạn nhập (CSV / JSON / link / file trên máy; có thể kèm thành phố, tên đường, giới hạn, trạng thái),
+///    giữ riêng nên không bị xoá khi cập nhật từ OSM.
 /// Tách riêng với danh sách San José: khi trùng vị trí (< 40 m) thì San José được ưu tiên.
 class CaCameras extends ChangeNotifier {
   static const _osmFile = 'ca_cameras.json';
@@ -43,23 +80,50 @@ class CaCameras extends ChangeNotifier {
   List<Camera> _osm = const [];
   List<Camera> _imported = const [];
 
-  /// Toàn bộ camera (đã nhập + OSM, bỏ trùng); danh sách nhập được ưu tiên.
+  /// Thông tin kèm theo của camera đã nhập (theo id).
+  final Map<String, CaMeta> meta = {};
+
+  /// Mọi camera để XEM trong danh sách (đã nhập + OSM, bỏ trùng), gồm cả camera chưa hoạt động.
+  List<Camera> all = const [];
+
+  /// Camera dùng để CẢNH BÁO (loại camera chưa hoạt động).
   List<Camera> cameras = const [];
+
   DateTime? updatedAt;
   bool busy = false;
   String? message;
 
   int get osmCount => _osm.length;
   int get importedCount => _imported.length;
+  int get inactiveCount => all.length - cameras.length;
 
   static bool isImported(Camera c) => c.id.startsWith('ca_imp_');
 
+  CaMeta? metaOf(Camera c) => meta[c.id];
+
+  String? cityOf(Camera c) {
+    final s = meta[c.id]?.city?.trim();
+    return (s == null || s.isEmpty) ? null : s;
+  }
+
+  /// Các thành phố có trong danh sách (A–Z) kèm số camera.
+  Map<String, int> cityCounts() {
+    final m = <String, int>{};
+    for (final c in all) {
+      final k = cityOf(c);
+      if (k != null) m[k] = (m[k] ?? 0) + 1;
+    }
+    final keys = m.keys.toList()..sort();
+    return {for (final k in keys) k: m[k]!};
+  }
+
   String get status {
     if (busy) return 'Đang tải camera California…';
-    if (cameras.isEmpty) return 'Chưa có dữ liệu camera California offline.';
+    if (all.isEmpty) return 'Chưa có dữ liệu camera California offline.';
     final d = updatedAt;
     final when = (d == null || _osm.isEmpty) ? '' : ', OSM tải ngày ${d.day}/${d.month}/${d.year}';
-    return '${cameras.length} camera California lưu trong máy (${_osm.length} từ OSM, ${_imported.length} đã nhập)$when.';
+    final off = inactiveCount > 0 ? ', $inactiveCount chưa hoạt động (không cảnh báo)' : '';
+    return '${all.length} camera California lưu trong máy (${_osm.length} từ OSM, ${_imported.length} đã nhập)$off$when.';
   }
 
   Future<File> _file(String name) async {
@@ -67,30 +131,51 @@ class CaCameras extends ChangeNotifier {
     return File('${d.path}/$name');
   }
 
+  bool isActive(Camera c) => meta[c.id]?.active ?? true;
+
   void _rebuild() {
     if (_imported.isEmpty) {
-      cameras = _osm;
-      return;
+      all = _osm;
+    } else {
+      final out = <Camera>[..._imported];
+      for (final c in _osm) {
+        final dup = _imported.any((i) => i.kind == c.kind && distanceM(i.lat, i.lon, c.lat, c.lon) < 20);
+        if (!dup) out.add(c);
+      }
+      all = out;
     }
-    final out = <Camera>[..._imported];
-    for (final c in _osm) {
-      final dup = _imported.any((i) => i.kind == c.kind && distanceM(i.lat, i.lon, c.lat, c.lon) < 20);
-      if (!dup) out.add(c);
-    }
-    cameras = out;
+    cameras = meta.isEmpty ? all : [for (final c in all) if (isActive(c)) c];
   }
 
   // ---------------------------------------------------------------- lưu / đọc
 
+  // Mỗi dòng: [id, lat, lon, loại(1 đèn đỏ), tên, vị trí, thành phố, trạng thái, giới hạn, khu vực, đoạn đường, tên đường]
   Future<void> _save(String name, List<Camera> list, {DateTime? at}) async {
     final f = await _file(name);
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(
       jsonEncode({
-        'v': 1,
+        'v': 2,
         'at': (at ?? DateTime.now()).millisecondsSinceEpoch,
         'cams': [
-          for (final c in list) [c.id, c.lat, c.lon, c.kind == CameraKind.redLight ? 1 : 0, c.name, c.place],
+          for (final c in list)
+            () {
+              final m = meta[c.id];
+              return [
+                c.id,
+                c.lat,
+                c.lon,
+                c.kind == CameraKind.redLight ? 1 : 0,
+                c.name,
+                c.place,
+                m?.city,
+                m?.status,
+                m?.limit,
+                m?.district,
+                m?.segment,
+                m?.street,
+              ];
+            }(),
         ],
       }),
       flush: true,
@@ -104,17 +189,23 @@ class CaCameras extends ChangeNotifier {
     final m = jsonDecode(await f.readAsString()) as Map;
     final at = m['at'];
     if (at is num && onAt != null) onAt(DateTime.fromMillisecondsSinceEpoch(at.toInt()));
-    return [
-      for (final e in (m['cams'] as List).cast<List>())
-        Camera(
-          id: e[0] as String,
-          lat: (e[1] as num).toDouble(),
-          lon: (e[2] as num).toDouble(),
-          kind: (e[3] as num) == 1 ? CameraKind.redLight : CameraKind.speed,
-          name: e[4] as String?,
-          place: (e.length > 5 ? e[5] : e[4]) as String?,
-        ),
-    ];
+    final out = <Camera>[];
+    for (final e in (m['cams'] as List).cast<List>()) {
+      String? s(int i) => (e.length > i && e[i] != null) ? e[i].toString() : null;
+      final id = e[0] as String;
+      out.add(Camera(
+        id: id,
+        lat: (e[1] as num).toDouble(),
+        lon: (e[2] as num).toDouble(),
+        kind: (e[3] as num) == 1 ? CameraKind.redLight : CameraKind.speed,
+        name: s(4),
+        place: s(5) ?? s(4),
+      ));
+      if (name == _userFile && (s(6) != null || s(7) != null || s(8) != null || s(9) != null || s(10) != null || s(11) != null)) {
+        meta[id] = CaMeta(city: s(6), status: s(7), limit: s(8), district: s(9), segment: s(10), street: s(11));
+      }
+    }
+    return out;
   }
 
   Future<void> load() async {
@@ -123,6 +214,7 @@ class CaCameras extends ChangeNotifier {
     } catch (_) {
       _osm = const [];
     }
+    meta.clear();
     try {
       _imported = await _read(_userFile, null);
     } catch (_) {
@@ -132,7 +224,7 @@ class CaCameras extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Camera trong bán kính [radiusM] quanh điểm này (đọc từ bộ nhớ, không cần mạng).
+  /// Camera dùng để cảnh báo trong bán kính [radiusM] quanh điểm này (đọc từ bộ nhớ, không cần mạng).
   List<Camera> near(double lat, double lon, double radiusM) {
     if (cameras.isEmpty) return const [];
     final dLat = radiusM / 111320.0;
@@ -204,8 +296,9 @@ class CaCameras extends ChangeNotifier {
 
   // ---------------------------------------------------------------- nhập danh sách
 
-  /// Nhập danh sách từ nội dung CSV (cột Name, Type, Latitude, Longitude, Location...) hoặc JSON
-  /// `[{"name":"...","lat":37.3,"lon":-121.9,"type":"speed"}]`. Dòng không có toạ độ hợp lệ bị bỏ.
+  /// Nhập danh sách từ nội dung CSV hoặc JSON `[{"name":"...","lat":37.3,"lon":-121.9,"type":"speed"}]`.
+  /// CSV cần cột Latitude và Longitude; nhận thêm các cột City, Street, Segment_or_Location (hoặc Location),
+  /// Neighborhood_or_District, Speed_Limit, Status, Name, Type. Dòng không có toạ độ hợp lệ bị bỏ.
   Future<CaImportResult> importText(String text, {bool merge = true}) => _apply(_parse(text), merge);
 
   Future<CaImportResult> importUrl(String url, {bool merge = true}) async {
@@ -219,24 +312,32 @@ class CaCameras extends ChangeNotifier {
   }
 
   Future<CaImportResult> _apply(_Parsed p, bool merge) async {
-    if (p.cams.isEmpty) {
+    if (p.items.isEmpty) {
       throw const FormatException('không có dòng nào có toạ độ hợp lệ (cần cột Latitude và Longitude)');
     }
+    if (!merge) meta.clear();
     final base = merge ? <Camera>[..._imported] : <Camera>[];
-    for (final c in p.cams) {
-      base.removeWhere((b) => b.kind == c.kind && distanceM(b.lat, b.lon, c.lat, c.lon) < 15);
+    for (final it in p.items) {
+      final c = it.cam;
+      base.removeWhere((b) {
+        final dup = b.kind == c.kind && distanceM(b.lat, b.lon, c.lat, c.lon) < 15;
+        if (dup) meta.remove(b.id);
+        return dup;
+      });
       base.add(c);
+      if (it.meta != null) meta[c.id] = it.meta!;
     }
     _imported = base;
     _rebuild();
     await _save(_userFile, _imported);
     notifyListeners();
-    return CaImportResult(p.cams.length, p.skipped);
+    return CaImportResult(p.items.length, p.skipped);
   }
 
   /// Xoá toàn bộ danh sách đã nhập (camera tải từ OSM giữ nguyên).
   Future<void> clearImported() async {
     _imported = const [];
+    meta.clear();
     _rebuild();
     try {
       final f = await _file(_userFile);
@@ -245,25 +346,61 @@ class CaCameras extends ChangeNotifier {
     notifyListeners();
   }
 
-  static Camera? _make(String name, String loc, String type, double? lat, double? lon) {
+  static String? _s(String v) {
+    final t = v.trim();
+    return t.isEmpty ? null : t;
+  }
+
+  static _Item? _make({
+    required String name,
+    required String type,
+    required double? lat,
+    required double? lon,
+    String street = '',
+    String segment = '',
+    String district = '',
+    String city = '',
+    String limit = '',
+    String status = '',
+  }) {
     if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180 || (lat == 0 && lon == 0)) return null;
-    final red = type.toLowerCase().contains('red') || name.toLowerCase().contains('red');
-    final title = name.isNotEmpty ? name : (loc.isNotEmpty ? loc : null);
-    return Camera(
+    final title = name.isNotEmpty ? name : (street.isNotEmpty ? street : segment);
+    final place = (street.isNotEmpty && segment.isNotEmpty)
+        ? '$street ($segment)'
+        : (street.isNotEmpty ? street : (segment.isNotEmpty ? segment : title));
+    final red = type.toLowerCase().contains('red') || title.toLowerCase().contains('red light');
+    final cam = Camera(
       id: 'ca_imp_${lat.toStringAsFixed(6)}_${lon.toStringAsFixed(6)}',
       lat: lat,
       lon: lon,
       kind: red ? CameraKind.redLight : CameraKind.speed,
-      name: title,
-      place: loc.isNotEmpty ? loc : title,
+      name: title.isEmpty ? null : title,
+      place: place.isEmpty ? null : place,
+    );
+    final hasMeta = [city, street, segment, district, limit, status].any((x) => x.trim().isNotEmpty);
+    return _Item(
+      cam,
+      hasMeta
+          ? CaMeta(
+              city: _s(city),
+              street: _s(street),
+              segment: _s(segment),
+              district: _s(district),
+              limit: _s(limit),
+              status: _s(status),
+            )
+          : null,
     );
   }
 
   static _Parsed _parse(String input) {
     final text = input.trim().replaceFirst('\uFEFF', '');
     if (text.isEmpty) throw const FormatException('nội dung trống');
-    final cams = <Camera>[];
+    final items = <_Item>[];
     var skipped = 0;
+
+    double? num_(Object? v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v.trim()) : null);
+    String str(Object? v) => (v ?? '').toString().trim();
 
     if (text.startsWith('[')) {
       final list = jsonDecode(text) as List;
@@ -272,18 +409,21 @@ class CaCameras extends ChangeNotifier {
           skipped++;
           continue;
         }
-        final c = _make(
-          (e['name'] ?? '').toString().trim(),
-          (e['location'] ?? e['place'] ?? '').toString().trim(),
-          (e['type'] ?? '').toString(),
-          (e['lat'] ?? e['latitude']) is num ? ((e['lat'] ?? e['latitude']) as num).toDouble() : null,
-          (e['lon'] ?? e['lng'] ?? e['longitude']) is num
-              ? ((e['lon'] ?? e['lng'] ?? e['longitude']) as num).toDouble()
-              : null,
+        final it = _make(
+          name: str(e['name']),
+          type: str(e['type']),
+          lat: num_(e['lat'] ?? e['latitude']),
+          lon: num_(e['lon'] ?? e['lng'] ?? e['longitude']),
+          street: str(e['street']),
+          segment: str(e['segment'] ?? e['location'] ?? e['place']),
+          district: str(e['district'] ?? e['neighborhood']),
+          city: str(e['city']),
+          limit: str(e['limit'] ?? e['speed_limit']),
+          status: str(e['status']),
         );
-        c == null ? skipped++ : cams.add(c);
+        it == null ? skipped++ : items.add(it);
       }
-      return _Parsed(cams, skipped);
+      return _Parsed(items, skipped);
     }
 
     final rows = _csv(text);
@@ -299,17 +439,33 @@ class CaCameras extends ChangeNotifier {
 
     final cName = col(['name', 'tên', 'title', 'intersection']);
     final cType = col(['type', 'loại', 'kind']);
-    final cLoc = col(['location', 'address']);
+    final cStreet = col(['street', 'road', 'tên đường']);
+    final cSeg = col(['segment_or_location', 'segment', 'location', 'address']);
+    final cDist = col(['neighborhood_or_district', 'neighborhood', 'district']);
+    final cCity = col(['city', 'thành phố', 'town']);
+    final cLimit = col(['speed_limit', 'speedlimit', 'limit']);
+    final cStatus = col(['status', 'trạng thái']);
     final cLat = col(['latitude', 'lat', 'y']);
     final cLon = col(['longitude', 'lon', 'lng', 'long', 'x']);
     if (cLat < 0 || cLon < 0) throw const FormatException('thiếu cột Latitude / Longitude');
     String g(List<String> r, int c) => (c >= 0 && c < r.length) ? r[c].trim() : '';
 
     for (final r in rows.skip(1)) {
-      final c = _make(g(r, cName), g(r, cLoc), g(r, cType), double.tryParse(g(r, cLat)), double.tryParse(g(r, cLon)));
-      c == null ? skipped++ : cams.add(c);
+      final it = _make(
+        name: g(r, cName),
+        type: g(r, cType),
+        lat: double.tryParse(g(r, cLat)),
+        lon: double.tryParse(g(r, cLon)),
+        street: g(r, cStreet),
+        segment: g(r, cSeg),
+        district: g(r, cDist),
+        city: g(r, cCity),
+        limit: g(r, cLimit),
+        status: g(r, cStatus),
+      );
+      it == null ? skipped++ : items.add(it);
     }
-    return _Parsed(cams, skipped);
+    return _Parsed(items, skipped);
   }
 
   /// Đọc CSV (dấu phẩy, chấm phẩy hoặc tab; có ngoặc kép).

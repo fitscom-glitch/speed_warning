@@ -4,6 +4,7 @@ import '../geo.dart';
 import '../models.dart';
 import '../tracker.dart';
 import 'ca_camera_list_screen.dart';
+import 'pick_text_file.dart';
 import 'theme.dart';
 
 enum _Filter { all, speed, redLight }
@@ -21,6 +22,14 @@ class CameraListScreen extends StatefulWidget {
 
 class _CameraListScreenState extends State<CameraListScreen> {
   _Filter _filter = _Filter.all;
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Tracker get t => widget.tracker;
 
@@ -39,6 +48,7 @@ class _CameraListScreenState extends State<CameraListScreen> {
   Future<void> _import() async {
     final ctrl = TextEditingController();
     var merge = true;
+    String? pickedText, pickedName, pickErr;
     final text = await showDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -50,14 +60,59 @@ class _CameraListScreenState extends State<CameraListScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Dán đường link tới file CSV, hoặc dán nội dung CSV. Cột: Name, Type, District, Latitude, '
+                  'Chọn file CSV trên máy, dán đường link hoặc dán nội dung CSV. Cột: Name, Type, District, Latitude, '
                   'Longitude, Location, Notes (như file của thành phố San José). Dòng có Latitude / Longitude '
                   'dùng được ngay, không cần mạng; dòng không có thì app tìm vị trí theo tên đường.',
                   style: TextStyle(fontSize: 13, color: AppColors.textDim),
                 ),
                 const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      final r = await pickTextFile();
+                      if (r != null) {
+                        setS(() {
+                          pickedText = r.text;
+                          pickedName = r.name;
+                          pickErr = null;
+                        });
+                      }
+                    } catch (e) {
+                      setS(() => pickErr = 'Không đọc được file: $e');
+                    }
+                  },
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('Chọn file trên máy'),
+                ),
+                if (pickedName != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('Đã chọn: $pickedName',
+                              style: const TextStyle(fontSize: 13, color: AppColors.accent)),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => setS(() {
+                            pickedText = null;
+                            pickedName = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (pickErr != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(pickErr!, style: const TextStyle(fontSize: 12, color: AppColors.warn)),
+                  ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: ctrl,
+                  enabled: pickedText == null,
                   minLines: 4,
                   maxLines: 10,
                   keyboardType: TextInputType.multiline,
@@ -82,7 +137,7 @@ class _CameraListScreenState extends State<CameraListScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Thêm')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, pickedText ?? ctrl.text), child: const Text('Thêm')),
           ],
         ),
       ),
@@ -176,11 +231,13 @@ class _CameraListScreenState extends State<CameraListScreen> {
         final p = t.pos;
         var entries = t.cameraEntries();
         final total = entries.length;
+        final q = _query.trim().toLowerCase();
         entries = [
           for (final e in entries)
-            if (_filter == _Filter.all ||
-                (_filter == _Filter.speed && e.kind == CameraKind.speed) ||
-                (_filter == _Filter.redLight && e.kind == CameraKind.redLight))
+            if ((_filter == _Filter.all ||
+                    (_filter == _Filter.speed && e.kind == CameraKind.speed) ||
+                    (_filter == _Filter.redLight && e.kind == CameraKind.redLight)) &&
+                (q.isEmpty || '${e.title} ${e.subtitle ?? ''} ${e.source}'.toLowerCase().contains(q)))
               e,
         ];
         double? dist(CameraEntry e) {
@@ -273,6 +330,28 @@ class _CameraListScreenState extends State<CameraListScreen> {
                       ],
                     ),
                   ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TextField(
+                  controller: _search,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: 'Tìm theo tên đường, giao lộ hoặc ghi chú',
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () => setState(() {
+                              _search.clear();
+                              _query = '';
+                            }),
+                          ),
+                  ),
                 ),
               ),
               Padding(

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'app_exit.dart';
+import 'data/app_backup.dart';
 import 'overlay_bridge.dart';
 import 'settings.dart';
 import 'tracker.dart';
@@ -26,6 +28,8 @@ Future<void> main() async {
     systemNavigationBarColor: AppColors.bg,
     systemNavigationBarIconBrightness: Brightness.light,
   ));
+  // Có bản sao lưu đang chờ (nhập từ Cài đặt → Sao lưu & khôi phục) thì áp dụng TRƯỚC khi nạp cài đặt
+  await AppBackup.applyPending();
   final settings = AppSettings();
   await settings.load();
   runApp(SpeedWarningApp(settings: settings));
@@ -74,6 +78,14 @@ class _HomePageState extends State<HomePage> {
     tracker.addListener(_onTracker);
     tracker.start();
     _overlay.start();
+    AppExit.handler = _quit;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final m = AppBackup.startupMessage;
+      if (m != null && mounted) {
+        AppBackup.startupMessage = null;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 8)));
+      }
+    });
   }
 
   // Có camera mới trong dữ liệu chính thức của thành phố: hiện thanh thông báo
