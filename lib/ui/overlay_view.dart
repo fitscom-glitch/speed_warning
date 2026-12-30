@@ -22,8 +22,15 @@ class OverlayApp extends StatelessWidget {
 
 /// Dải nhỏ hiện tốc độ, biển giới hạn và camera phía trước; nhận dữ liệu từ app chính.
 ///
-/// Cửa sổ có tỉ lệ khớp với nội dung (không thừa viền đen): khi có camera phía trước cửa sổ tự cao thêm cho thẻ camera.
-/// Kéo góc dưới bên trái để phóng to / thu nhỏ (giữ tỉ lệ); bề rộng mới được gửi về app chính để nhớ.
+/// Nội dung luôn co giãn theo cửa sổ (FittedBox lấp đầy cửa sổ), nên phóng to cửa sổ thì chữ và biển to theo.
+/// Cửa sổ có tỉ lệ khớp với nội dung: khi có camera phía trước cửa sổ tự cao thêm cho thẻ camera.
+///
+/// Đổi kích thước bằng tay nắm ở góc dưới bên trái, kéo liên tục và mượt:
+/// - Mỗi lần cử động, bề rộng mong muốn được tính từ vị trí ngón tay so với mép phải và mép trên của cửa sổ
+///   (hai mép này đứng yên khi cửa sổ neo ở góc trên bên phải), nên không bị "tự đuổi theo chính nó" khi cửa sổ co giãn.
+/// - Các yêu cầu đổi kích thước được gộp lại, chỉ gửi yêu cầu mới nhất khi yêu cầu trước đã xong.
+/// - Đơn vị của `resizeOverlay` (px hay dp) được học bằng cách đo cửa sổ thật sau khi đổi, không đoán.
+/// App chính gửi kèm bề rộng mong muốn (từ Cài đặt); cửa sổ tự điều chỉnh về đúng bề rộng đó.
 class OverlayView extends StatefulWidget {
   const OverlayView({super.key});
 
@@ -31,7 +38,7 @@ class OverlayView extends StatefulWidget {
   State<OverlayView> createState() => _OverlayViewState();
 }
 
-class _OverlayViewState extends State<OverlayView> {
+class _OverlayViewState extends State<OverlayView> with WidgetsBindingObserver {
   // Kích thước tự nhiên của nội dung (logical px): cột tốc độ 72 + khe 14 + biển 64, đệm 10 mỗi cạnh.
   static const _natW = 170.0;
   static const _aspectNoCam = 1.75; // phải khớp OverlayBridge.aspectNoCam
@@ -41,119 +48,206 @@ class _OverlayViewState extends State<OverlayView> {
   Map<String, dynamic>? _d;
   bool _hasCam = false;
 
-  // Kích thước cửa sổ hiện tại (px) và đơn vị mà resizeOverlay đang dùng (1 = px; dpr = dp). Đơn vị được dò lúc khởi động.
-  double _wPx = 0;
-  double _unit = 1.0;
-  bool _calibrated = false;
+  /// Số px thực tế của cửa sổ ứng với 1 đơn vị trong resizeOverlay (1 = px, dpr = dp). null = chưa đo được.
+  double? _unit;
 
-  // Đang kéo tay nắm đổi kích thước
+  // Bề rộng mong muốn (px) do app chính gửi; đối chiếu và tự chỉnh nếu cửa sổ lệch quá 6%.
+  double _wantW = 0;
+  int _reconTries = 0;
+  DateTime _lastRecon = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // Đang kéo tay nắm
   bool _resizing = false;
+  double _x0 = 0; // khoảng cách từ ngón tay tới mép trái cửa sổ lúc chạm (px)
+  double _b0 = 0; // khoảng cách từ ngón tay tới mép dưới cửa sổ lúc chạm (px)
   double _startW = 0;
-  double _acc = 0;
+  double? _pendingW;
+  bool _flying = false;
+
+  Completer<bool>? _metricsWaiter;
 
   ui.FlutterView get _view => WidgetsBinding.instance.platformDispatcher.views.first;
   double get _dpr => _view.devicePixelRatio;
   Size get _screenPx => _view.physicalSize;
 
+  /// Bề rộng cửa sổ hiện tại (px), lấy từ khung nhìn của bộ máy này.
+  double get _curW => _view.physicalSize.width;
+
+  double get _aspect => _hasCam ? _aspectCam : _aspectNoCam;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sub = FlutterOverlayWindow.overlayListener.listen((e) {
       if (e is! Map || !mounted) return;
-      final d = Map<String, dynamic>.from(e);
-      final hasCam = d['cam'] != null;
-      setState(() => _d = d);
-      if (hasCam != _hasCam) {
-        _hasCam = hasCam;
-        _applyAspect();
-      }
+      _onData(Map<String, dynamic>.from(e));
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _calibrateAtStart());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sub?.cancel();
     super.dispose();
   }
 
-  double get _aspect => _hasCam ? _aspectCam : _aspectNoCam;
+  @override
+  void didChangeMetrics() {
+    final c = _metricsWaiter;
+    if (c != null && !c.isCompleted) c.complete(true);
+  }
 
-  /// Bề rộng cửa sổ hiện tại (px), lấy từ khung nhìn của bộ máy này.
-  double get _curW => _view.physicalSize.width;
+  /// Chờ cửa sổ đổi kích thước thật (khung nhìn báo kích thước mới); false nếu quá hạn (vd. cửa sổ đang ẩn).
+  Future<bool> _waitMetrics(Duration timeout) {
+    final c = Completer<bool>();
+    _metricsWaiter = c;
+    Timer(timeout, () {
+      if (!c.isCompleted) c.complete(false);
+    });
+    return c.future;
+  }
 
-  /// Đổi kích thước cửa sổ về (wPx, wPx / tỉ lệ). [drag] = false tạm tắt chế độ kéo cửa sổ của plugin (đang kéo tay nắm).
-  Future<void> _resizeTo(double wPx, {bool drag = true}) async {
+  void _onData(Map<String, dynamic> d) {
+    final hasCam = d['cam'] != null;
+    final w = d['w'];
+    if (w is num && w > 0 && (w.toDouble() - _wantW).abs() > 1) {
+      _wantW = w.toDouble();
+      _reconTries = 0;
+    }
+    setState(() => _d = d);
+    if (hasCam != _hasCam) {
+      _hasCam = hasCam;
+      _applyAspect();
+    }
+    _reconcile();
+  }
+
+  /// Giới hạn kích thước: bề rộng 240 px .. 95% màn hình, chiều cao theo tỉ lệ và không quá 60% màn hình.
+  ({double w, double h}) _clampSize(double wPx) {
     final sc = _screenPx;
-    var w = wPx.clamp(240.0, sc.width * 0.95).toDouble();
+    var w = wPx < 240.0 ? 240.0 : (wPx > sc.width * 0.95 ? sc.width * 0.95 : wPx);
     var h = w / _aspect;
     if (h > sc.height * 0.6) {
       h = sc.height * 0.6;
       w = h * _aspect;
     }
-    _wPx = w;
+    return (w: w, h: h);
+  }
+
+  /// Đặt cửa sổ về bề rộng [wPx] (chiều cao theo tỉ lệ). [learn] = chờ cửa sổ đổi thật rồi đo để học đơn vị.
+  Future<void> _applyWidth(double wPx, {required bool drag, bool learn = false}) async {
+    final s = _clampSize(wPx);
+    final u = _unit ?? _dpr; // chưa biết thì đoán là dp
+    final argW = (s.w / u).round();
+    final argH = (s.h / u).round();
+    if (argW <= 0 || argH <= 0) return;
+    final before = _curW;
+    final waiter = learn ? _waitMetrics(const Duration(milliseconds: 400)) : null;
     try {
-      await FlutterOverlayWindow.resizeOverlay((w / _unit).round(), (h / _unit).round(), drag);
-    } catch (_) {}
+      await FlutterOverlayWindow.resizeOverlay(argW, argH, drag);
+    } catch (_) {
+      return;
+    }
+    if (waiter != null) {
+      final changed = await waiter;
+      final cw = _curW;
+      if (changed && before > 0 && (cw - before).abs() > before * 0.03) {
+        final learned = cw / argW; // px thực tế trên mỗi đơn vị
+        if (learned > 0.4 && learned < 6) _unit = learned;
+      }
+    }
   }
 
   /// Khi có / hết camera: giữ nguyên bề rộng, chỉ đổi chiều cao.
   void _applyAspect() {
     if (_resizing) return;
-    _resizeTo(_wPx > 0 ? _wPx : _curW);
+    final w = _curW;
+    if (w > 0) _applyWidth(w, drag: true);
   }
 
-  /// Lúc khởi động (cửa sổ đang ẩn): yêu cầu đúng kích thước hiện tại rồi đo lại để biết plugin tính theo px hay dp.
-  /// Nếu cửa sổ to hơn yêu cầu khoảng dpr lần thì plugin tính theo dp: đổi đơn vị và yêu cầu lại.
-  Future<void> _calibrateAtStart() async {
-    final view = _view;
-    final w = view.physicalSize.width, h = view.physicalSize.height;
-    if (w <= 0 || h <= 0) return;
-    try {
-      await FlutterOverlayWindow.resizeOverlay(w.round(), h.round(), true);
-    } catch (_) {}
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    final r = _curW / w;
-    _calibrated = true;
-    if (r > 1.12 && _dpr > 1.12) {
-      _unit = _dpr;
-      try {
-        await FlutterOverlayWindow.resizeOverlay((w / _unit).round(), (h / _unit).round(), true);
-      } catch (_) {}
+  /// Đưa cửa sổ về đúng bề rộng app chính mong muốn (đổi từ Cài đặt, hoặc đơn vị lúc mở cửa sổ bị lệch).
+  Future<void> _reconcile() async {
+    if (_resizing || _flying || _wantW <= 0) return;
+    final cur = _curW;
+    if (cur <= 0) return;
+    final want = _clampSize(_wantW).w;
+    if ((cur - want).abs() / want < 0.06) {
+      _reconTries = 0;
+      return;
     }
+    final now = DateTime.now();
+    if (_reconTries >= 4 || now.difference(_lastRecon).inMilliseconds < 1200) return;
+    _reconTries++;
+    _lastRecon = now;
+    await _applyWidth(want, drag: true, learn: true);
   }
 
   // ---- tay nắm đổi kích thước (góc dưới bên trái) ----
-  // Không đổi kích thước liên tục lúc kéo (cửa sổ dịch chuyển dưới ngón tay làm số đo sai và nhảy lung tung):
-  // chạm vào tay nắm thì tắt chế độ kéo cửa sổ, đo quãng ngón tay kéo, thả tay mới đổi kích thước một lần.
 
-  Future<void> _handleDown(PointerDownEvent e) async {
-    if (!_calibrated) return;
+  void _handleDown(PointerDownEvent e) {
+    if (_resizing) return;
+    final v = _view;
     _resizing = true;
     _startW = _curW;
-    _acc = 0;
-    // tắt kéo cửa sổ của plugin trong lúc kéo tay nắm (giữ nguyên kích thước hiện tại)
-    await _resizeTo(_startW, drag: false);
-    if (mounted) setState(() {});
+    _x0 = e.position.dx * _dpr;
+    _b0 = v.physicalSize.height - e.position.dy * _dpr;
+    _pendingW = null;
+    // tắt kéo cửa sổ của plugin trong lúc kéo tay nắm: gửi lại đúng kích thước hiện tại (không đổi gì nếu đã biết đơn vị)
+    final u = _unit;
+    if (u != null) {
+      FlutterOverlayWindow.resizeOverlay(
+        (_curW / u).round(),
+        (v.physicalSize.height / u).round(),
+        false,
+      ).catchError((Object _) => null);
+    }
+    setState(() {});
   }
 
   void _handleMove(PointerMoveEvent e) {
     if (!_resizing) return;
-    // kéo sang trái / xuống dưới thì to ra (cửa sổ neo ở góc trên bên phải)
-    _acc += (-e.delta.dx + e.delta.dy * _aspect) / 2 * _dpr;
-    if (mounted) setState(() {});
+    final lx = e.position.dx * _dpr;
+    final ly = e.position.dy * _dpr;
+    final wc = _curW;
+    // Mép phải và mép trên đứng yên, nên khoảng cách từ ngón tay tới hai mép này là số đo tuyệt đối:
+    // bề rộng mong muốn = (khoảng cách tới mép phải) + (chỗ nắm). Giữ tỉ lệ bằng cách lấy trung bình với suy ra từ chiều cao.
+    final fromWidth = (wc - lx) + _x0;
+    final fromHeight = (ly + _b0) * _aspect;
+    final target = (fromWidth + fromHeight) / 2;
+    // làm dịu 40% để vòng điều khiển ổn định kể cả khi đơn vị chưa đo chính xác
+    _pendingW = wc + 0.6 * (target - wc);
+    if (!_flying) _pump();
+  }
+
+  /// Gửi yêu cầu mới nhất; khi một yêu cầu xong mới gửi tiếp yêu cầu mới hơn (không dồn hàng đợi nên không giật).
+  Future<void> _pump() async {
+    _flying = true;
+    var first = true;
+    try {
+      while (_pendingW != null) {
+        final w = _pendingW!;
+        _pendingW = null;
+        await _applyWidth(w, drag: false, learn: first && _unit == null);
+        first = false;
+      }
+    } finally {
+      _flying = false;
+    }
   }
 
   Future<void> _handleUp(PointerEvent e) async {
     if (!_resizing) return;
-    final target = _startW + _acc;
     _resizing = false;
-    _acc = 0;
-    await _resizeTo(target); // bật lại kéo cửa sổ
-    if ((target - _startW).abs() > 8) {
+    _pendingW = null;
+    while (_flying) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final w = _curW;
+    await _applyWidth(w, drag: true); // bật lại kéo cửa sổ, giữ kích thước hiện tại
+    if ((w - _startW).abs() > 8) {
       try {
-        await FlutterOverlayWindow.shareData({'cmd': 'size', 'w': _wPx.round()});
+        await FlutterOverlayWindow.shareData({'cmd': 'size', 'w': _curW.round()});
       } catch (_) {}
     }
     if (mounted) setState(() {});
@@ -185,7 +279,9 @@ class _OverlayViewState extends State<OverlayView> {
           ),
           child: Stack(
             children: [
-              Center(
+              // Positioned.fill cho FittedBox ràng buộc chặt bằng cửa sổ nên nội dung được PHÓNG TO / thu nhỏ theo cửa sổ
+              // (đặt trong Center thì ràng buộc lỏng, FittedBox chỉ thu nhỏ chứ không phóng to).
+              Positioned.fill(
                 child: FittedBox(
                   fit: BoxFit.contain,
                   child: Padding(
@@ -303,18 +399,6 @@ class _OverlayViewState extends State<OverlayView> {
                   ),
                 ),
               ),
-              if (_resizing)
-                Positioned(
-                  top: 6,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Text(
-                      _acc >= 0 ? 'Thả tay để phóng to' : 'Thả tay để thu nhỏ',
-                      style: const TextStyle(color: AppColors.accent, fontSize: 11),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),

@@ -129,8 +129,9 @@ class OverlayBridge with WidgetsBindingObserver {
 
     var running = active;
     if (running && _shownWidth != settings.overlayWidth) {
-      await FlutterOverlayWindow.closeOverlay(); // đặt lại kích thước từ Cài đặt: đóng rồi mở lại
-      running = false;
+      // đổi kích thước từ Cài đặt: không đóng / mở lại; gửi bề rộng mới sang cửa sổ, cửa sổ tự chỉnh và nội dung co giãn theo
+      _shownWidth = settings.overlayWidth;
+      _last = '';
     }
     if (!running) {
       if (_background) return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
@@ -178,6 +179,7 @@ class OverlayBridge with WidgetsBindingObserver {
     final t = tracker;
     final cam = t.nextCamera;
     return {
+      'w': _initialSize().w, // bề rộng mong muốn (px) của cửa sổ; cửa sổ nổi tự đối chiếu và chỉnh
       'speed': t.hasFix ? t.speed.round() : null,
       'unit': t.units.speedLabel,
       'limit': t.limitValue,
