@@ -38,6 +38,21 @@ Cài đặt → *Sao lưu & khôi phục*. **Xuất** tạo một file `.zip` g�
 bộ đếm lượt dùng API và (tuỳ chọn) gói offline. **Nhập** chọn lại file đó: app cất vào hàng chờ rồi thoát; lần mở app kế tiếp dữ liệu được thay bằng nội dung file
 (áp dụng trước khi app đọc dữ liệu nên không bị ghi đè). File sao lưu có chứa API key nếu bạn chọn kèm, đừng chia sẻ cho người khác.
 
+## Màn hình AOD
+Nút hình trăng trên thanh trên cùng (hoặc Cài đặt → Hiển thị & bản đồ → *Màn hình AOD*): màn đen, chỉ hiện giờ, tốc độ, giới hạn, camera phía trước và tên đường bằng màu tối;
+nội dung dịch chuyển vài điểm ảnh mỗi 20 giây để tránh burn-in; chạm để thoát. Có thể đặt *tự vào AOD sau 1 / 3 / 5 / 10 phút không chạm màn hình* (chỉ khi đang ở trang chính).
+**Chế độ HUD (phản chiếu lên kính lái):** đặt điện thoại nằm trên taplô, màn hình hướng lên, rồi bật *Chế độ HUD* (chữ sáng hết cỡ, chỉ tốc độ / giới hạn / camera)
+và *Lật ngang* hoặc *Lật dọc* cho ảnh phản chiếu đọc đúng chiều: đỉnh màn hình quay về phía kính lái thì cần **lật dọc**; đỉnh màn hình quay về phía người lái hoặc dùng màn hình ngang thì cần **lật ngang**
+(suy ra từ hình học phản xạ, hãy thử thực tế). Trong AOD nhấn giữ màn hình để đổi nhanh: bình thường → ngang → dọc → cả hai.
+Giọng nói cảnh báo và GPS chạy như bình thường; màn hình vẫn được giữ sáng như khi dùng app (độ sáng do bạn chỉnh trong Android, app không đổi độ sáng).
+
+## Chống đọc nhầm giới hạn ở đường song song / giao lộ
+- Khi nguồn chính (TomTom / Mapbox) định vị đúng đường nhưng không có giới hạn, và nguồn dự phòng (gói offline, OpenStreetMap) lại khớp vào một đường **khác tên**, giới hạn đó bị loại
+  (không hiển thị, không lưu vào kho). So tên đường bỏ qua cách viết tắt (Rd / Road, N / North, 1st / First, Hwy 17 / CA-17...) và chỉ coi là khác khi hai tên không chung từ nào.
+- Gói offline ưu tiên đường cùng tên với đường đang hiển thị khi chọn đường gần nhất.
+- Giới hạn quay lại đúng giá trị vừa bỏ trong 25 giây phải ổn định ≥ 3 lần đọc và ≥ 3 giây mới đổi; thông báo bằng giọng "Giới hạn mới" trễ 3 giây (đổi thoáng qua thì không báo) và cách nhau ≥ 15 giây.
+- Lần chạy đầu sau khi cập nhật, các điểm giới hạn nguồn OpenStreetMap đã lưu trong kho bị xoá một lần (chúng có thể mang giới hạn của đường khác) rồi được hỏi lại.
+
 ## Thoát app
 - Nút **Home** hoặc chuyển sang app khác: app vẫn chạy nền (GPS, cảnh báo, cửa sổ nổi) để dùng song song với Google Maps.
 - **Back / vuốt thoát** ở trang chính: hiện hộp thoại *Thoát ứng dụng?*. Chọn **Thoát** thì đóng cửa sổ nổi, dừng GPS + dịch vụ nền + giọng đọc, nhả khoá màn hình và tắt hẳn tiến trình; chọn **Ở lại** để tiếp tục.
@@ -47,7 +62,7 @@ Khi bạn chuyển sang app khác (Google Maps, màn hình launcher...), app hi�
 GPS, giọng đọc và cảnh báo vẫn chạy ở app chính nên cảnh báo bằng giọng nói không đổi.
 1. **Cài đặt → Hiển thị & bản đồ → Cửa sổ nổi**: bật công tắc, rồi cấp quyền **Hiển thị trên ứng dụng khác** cho app (màn hình hệ thống tự mở).
 2. Mở app một lần cho cửa sổ nổi khởi động, sau đó bấm Home hoặc mở Google Maps: cửa sổ hiện ở góc phải trên. Kéo để đổi chỗ, kéo xuống ô ✕ ở đáy màn hình để tắt.
-3. Chọn cỡ Nhỏ / Vừa / Lớn trong cùng mục (màn hình ô tô thường cần cỡ Lớn).
+3. Kéo **góc dưới bên trái** của cửa sổ nổi để phóng to / thu nhỏ (giữ tỉ lệ); app nhớ kích thước. Cửa sổ khớp vừa nội dung, khi có camera phía trước tự cao thêm cho thẻ camera. *Đặt lại kích thước mặc định* trong cùng mục.
 Kỹ thuật: dùng plugin `flutter_overlay_window` (quyền `SYSTEM_ALERT_WINDOW`, dịch vụ nền `specialUse`; `tool/patch_android.py` tự thêm vào AndroidManifest).
 Dịch vụ được bật sẵn khi app đang hiện (cửa sổ ẩn) vì Android 12+ không cho bật dịch vụ nền từ lúc app đã ra nền. Cửa sổ nổi chạy trong bộ máy Flutter thứ hai nên tốn thêm RAM.
 Chưa có: chạm vào cửa sổ để mở lại app (mở bằng launcher / đa nhiệm).

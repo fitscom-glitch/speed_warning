@@ -85,15 +85,18 @@ class _OverlaySettingsGroupState extends State<OverlaySettingsGroup> with Widget
           ),
         ],
         settingsLabel('Kích thước'),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 0, label: Text('Nhỏ')),
-            ButtonSegment(value: 1, label: Text('Vừa')),
-            ButtonSegment(value: 2, label: Text('Lớn')),
-          ],
-          selected: {s.overlaySize < 0 ? 0 : (s.overlaySize > 2 ? 2 : s.overlaySize)},
-          onSelectionChanged: (v) => s.update(() => s.overlaySize = v.first),
+        settingsHint(
+          'Kéo góc dưới bên trái của cửa sổ nổi để phóng to / thu nhỏ; app nhớ kích thước cho lần sau.',
+          top: 0,
         ),
+        if (s.overlayWidth > 0)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: () => s.update(() => s.overlayWidth = 0),
+              child: const Text('Đặt lại kích thước mặc định'),
+            ),
+          ),
         settingsHint(
           'Kéo cửa sổ để đổi vị trí. Kéo xuống ô ✕ ở đáy màn hình để tắt; cửa sổ sẽ bật lại lần sau khi bạn mở app rồi thoát ra. '
           'Cảnh báo bằng giọng nói vẫn đọc như cũ.',

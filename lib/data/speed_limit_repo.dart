@@ -11,6 +11,7 @@ import 'limit_store.dart';
 import 'mapbox.dart';
 import 'offline_pack.dart';
 import 'overpass.dart';
+import 'road_name.dart';
 import 'tomtom.dart';
 
 /// Kết quả OSM: giới hạn + điểm gần nhất trên con đường được chọn.
@@ -185,6 +186,10 @@ class SpeedLimitRepository {
     var paidOk = false;
     var usedOffline = false;
     var farSeen = false;
+    // tên đường theo nguồn định vị chính (TomTom / Mapbox): dùng để loại giới hạn của một đường khác tên
+    // do nguồn dự phòng (gói offline, OpenStreetMap) khớp nhầm sang đường song song / đường cắt ngang
+    String? payStreet;
+    var mismatch = false;
     for (final src in _order()) {
       try {
         final h = await src.fetch(lat, lon, heading);
@@ -197,6 +202,7 @@ class SpeedLimitRepository {
           errs.add('${src.name}: bỏ kết quả (điểm khớp cách ${distanceM(lat, lon, h.lat!, h.lon!).round()} m)');
           continue;
         }
+        payStreet ??= h.street;
         if (h.limit != null) {
           result = h.limit;
           snapLat = h.lat ?? snapLat;
@@ -222,11 +228,16 @@ class SpeedLimitRepository {
 
     // nguồn có key không trả được giới hạn: dùng gói offline (dữ liệu OpenStreetMap trong máy) trước khi gọi Overpass
     if (result == null && packOn && offline.covers(lat, lon)) {
-      final h = offline.lookup(lat, lon, heading, speedMps: speedMps, accuracyM: accuracyM, trail: trail);
+      final h = offline.lookup(lat, lon, heading,
+          speedMps: speedMps, accuracyM: accuracyM, trail: trail, preferStreet: payStreet);
       if (h != null && h.limit != null) {
-        result = h.limit;
-        street ??= h.street;
-        usedOffline = true;
+        if (RoadName.same(payStreet, h.street) == false) {
+          mismatch = true; // giới hạn này thuộc đường khác tên với đường đang đi
+        } else {
+          result = h.limit;
+          street ??= h.street;
+          usedOffline = true;
+        }
       }
     }
 
@@ -234,11 +245,15 @@ class SpeedLimitRepository {
       try {
         final o = await _fetchOsm(lat, lon, speedMps, maxSnap);
         _netBadUntil = null;
-        result = o?.limit;
         if (o != null) {
-          snapLat = o.lat;
-          snapLon = o.lon;
-          street ??= o.street;
+          if (o.limit != null && RoadName.same(payStreet, o.street) == false) {
+            mismatch = true; // OpenStreetMap khớp vào đường khác tên với đường đang đi
+          } else {
+            result = o.limit;
+            snapLat = o.lat;
+            snapLon = o.lon;
+            street ??= o.street;
+          }
         }
       } catch (e) {
         if (_isNetErr(e)) _markNetBad();
@@ -249,7 +264,7 @@ class SpeedLimitRepository {
 
     // nguồn có key đang lỗi mà không nguồn nào trả lời được thì không ghi kho (để lần sau thử lại)
     lastStreet = street;
-    if ((paidOk || errs.isEmpty) && !usedOffline && !(farSeen && result == null)) {
+    if ((paidOk || errs.isEmpty) && !usedOffline && !(farSeen && result == null) && !mismatch) {
       store.put(snapLat ?? lat, snapLon ?? lon, heading, result, purgeM: purgeM, street: street);
     }
     return result;

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../geo.dart';
 import '../models.dart';
 import 'overpass.dart';
+import 'road_name.dart';
 
 /// Kết quả tra cứu trong gói offline: giới hạn (null = đường có trong gói nhưng chưa ghi giới hạn),
 /// tên đường và khoảng cách từ vị trí tới đoạn đường khớp được.
@@ -311,7 +312,8 @@ class OfflinePack extends ChangeNotifier {
   /// 10–30 m sai lệch có hệ thống nên bị loại. Thêm: tốc độ xe phải hợp lý với giới hạn của đường (chạy 70 mph khó là
   /// đường 25–35 mph bên cạnh), đường đang bám được giữ lại trừ khi đường khác tốt hơn rõ rệt, và đường quá xa so với
   /// sai số GPS ([accuracyM]) bị bỏ (xe trong bãi đậu bên cạnh đường lớn không phải đang trên đường lớn).
-  OfflineHit? lookup(double lat, double lon, double? heading, {double? speedMps, double? accuracyM, List<List<double>>? trail}) {
+  OfflineHit? lookup(double lat, double lon, double? heading,
+      {double? speedMps, double? accuracyM, List<List<double>>? trail, String? preferStreet}) {
     final maxD = math.max(16.0, math.min(30.0, 14 + 1.5 * (accuracyM ?? 8)));
     final now = DateTime.now();
     final la = (lat * 1e5).round(), lo = (lon * 1e5).round();
@@ -348,6 +350,12 @@ class OfflinePack extends ChangeNotifier {
             }
             // dữ liệu thành phố được ưu tiên khi trùng với OpenStreetMap
             if (w.src == 1) score -= 6;
+            // tên đường đang hiển thị (từ nguồn định vị khác): đường cùng tên được ưu tiên, đường khác tên bị trừ điểm
+            if (preferStreet != null && w.name != null) {
+              final same = RoadName.same(preferStreet, w.name);
+              if (same == true) score -= 14;
+              if (same == false) score += 14;
+            }
             // freeway chạy song song với đường nhỏ: dựa vào tốc độ xe để chọn đúng loại đường
             if (speedMps != null && w.cls == 1) {
               if (speedMps > 20) score -= 12;

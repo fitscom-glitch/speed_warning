@@ -174,7 +174,7 @@ class AlertManager {
   void onLimitChanged(int limit, bool mph) {
     if (!_s.limitChangeAlert) return;
     final now = DateTime.now();
-    if (_lastLimitAlert != null && now.difference(_lastLimitAlert!) < const Duration(seconds: 6)) return;
+    if (_lastLimitAlert != null && now.difference(_lastLimitAlert!) < const Duration(seconds: 15)) return;
     _lastLimitAlert = now;
     final w = _unitWord(mph);
     _cue(

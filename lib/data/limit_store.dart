@@ -99,6 +99,9 @@ class LimitStore {
       final s = p.getString(_key);
       if (s == null) return;
       final now = DateTime.now().millisecondsSinceEpoch;
+      // Các bản trước có thể đã lưu giới hạn OpenStreetMap của một đường khác (song song / cắt ngang) kèm tên đường đúng.
+      // Xoá một lần các điểm nguồn OpenStreetMap; chúng sẽ được hỏi lại và lưu lại đúng cách.
+      final purgeOsm = p.getBool('limit_store_osm_purged_1') != true;
       for (final e in jsonDecode(s) as List) {
         final l = e as List;
         // [lat, lon, hb, value, mph(0/1), estimated(0/1), nguồn(0 OSM / 1 TomTom / 2 Mapbox), at(ms), none(0/1)]
@@ -123,7 +126,13 @@ class LimitStore {
           l.length > 9 ? l[9] as String? : null,
         );
         if (_expired(item, now)) continue;
+        if (purgeOsm && item.limit != null && item.limit!.source == 'OpenStreetMap') continue;
         _add(item);
+      }
+      if (purgeOsm) {
+        await p.setBool('limit_store_osm_purged_1', true);
+        _dirty = true;
+        _timer ??= Timer(const Duration(seconds: 20), flush);
       }
     } catch (_) {}
   }

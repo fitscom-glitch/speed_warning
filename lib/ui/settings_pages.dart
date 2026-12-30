@@ -10,6 +10,7 @@ import 'camera_list_screen.dart';
 import 'limit_diag_screen.dart';
 import 'ca_camera_list_screen.dart';
 import 'limit_points_screen.dart';
+import 'aod_screen.dart';
 import 'overlay_settings.dart';
 import 'settings_widgets.dart';
 import 'theme.dart';
@@ -149,6 +150,76 @@ class DisplayPage extends StatelessWidget {
           ],
         ),
         OverlaySettingsGroup(settings: s),
+        SettingsGroup(
+          title: 'Màn hình AOD',
+          children: [
+            settingsHint(
+              'Màn đen tiết kiệm pin cho màn OLED: chỉ hiện giờ, tốc độ, giới hạn và camera phía trước, tự dịch chuyển vài '
+              'điểm ảnh để tránh burn-in. Chạm vào màn hình để thoát; cảnh báo bằng giọng nói vẫn chạy như bình thường. '
+              'Cũng mở được bằng nút trăng ở thanh trên cùng.',
+              top: 8,
+            ),
+            settingsLabel('Tự vào AOD sau (phút không chạm màn hình)'),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 0, label: Text('Tắt')),
+                ButtonSegment(value: 1, label: Text('1')),
+                ButtonSegment(value: 3, label: Text('3')),
+                ButtonSegment(value: 5, label: Text('5')),
+                ButtonSegment(value: 10, label: Text('10')),
+              ],
+              selected: {const [0, 1, 3, 5, 10].contains(s.aodAutoMinutes) ? s.aodAutoMinutes : 0},
+              onSelectionChanged: (v) => s.update(() => s.aodAutoMinutes = v.first),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Chế độ HUD: chữ sáng rõ'),
+              subtitle: const Text(
+                'Chỉ hiện tốc độ, giới hạn và camera bằng màu sáng hết cỡ để ảnh phản chiếu lên kính lái đủ nét.',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: s.aodHud,
+              onChanged: (v) => s.update(() => s.aodHud = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lật ngang (gương)'),
+              subtitle: const Text(
+                'Dùng khi đặt điện thoại nằm ngang trên taplô, đỉnh màn hình quay về phía người lái, hoặc khi dùng màn hình ngang.',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: s.aodFlipH,
+              onChanged: (v) => s.update(() => s.aodFlipH = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lật dọc'),
+              subtitle: const Text(
+                'Dùng khi đặt điện thoại nằm trên taplô, màn hình hướng lên, đỉnh màn hình quay về phía kính lái.',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: s.aodFlipV,
+              onChanged: (v) => s.update(() => s.aodFlipV = v),
+            ),
+            settingsHint(
+              'Mở AOD rồi nhấn giữ màn hình để đổi nhanh kiểu lật (bình thường, ngang, dọc, cả hai) cho đến khi ảnh phản '
+              'chiếu đọc đúng chiều. Nên tăng độ sáng màn hình trong Android khi dùng HUD ban ngày.',
+              top: 0,
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => AodScreen(tracker: tracker)),
+                ),
+                icon: const Icon(Icons.nightlight_round),
+                label: const Text('Mở AOD / HUD ngay'),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ],
     );
   }

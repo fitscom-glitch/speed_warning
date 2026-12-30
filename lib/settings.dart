@@ -53,7 +53,15 @@ class AppSettings extends ChangeNotifier {
 
   /// Cửa sổ nổi (hiển thị trên ứng dụng khác) khi chuyển sang app khác, vd. Google Maps.
   bool floatingOverlay = false;
-  int overlaySize = 1; // 0 nhỏ, 1 vừa, 2 lớn
+  int overlayWidth = 0; // bề rộng cửa sổ nổi (px) do người dùng kéo góc; 0 = mặc định theo màn hình
+
+  /// Tự vào màn AOD sau chừng này phút không chạm màn hình (0 = tắt).
+  int aodAutoMinutes = 0;
+
+  /// AOD / HUD phản chiếu lên kính lái: lật ngang (gương) và / hoặc lật dọc; chữ sáng rõ để phản chiếu đủ nét.
+  bool aodFlipH = false;
+  bool aodFlipV = false;
+  bool aodHud = false;
 
   SharedPreferences? _p;
 
@@ -88,7 +96,11 @@ class AppSettings extends ChangeNotifier {
       useOffline = p.getBool('useOffline') ?? useOffline;
       offlineFirst = p.getBool('offlineFirst') ?? offlineFirst;
       floatingOverlay = p.getBool('floatingOverlay') ?? floatingOverlay;
-      overlaySize = p.getInt('overlaySize') ?? overlaySize;
+      overlayWidth = p.getInt('overlayWidth') ?? overlayWidth;
+      aodAutoMinutes = p.getInt('aodAutoMinutes') ?? aodAutoMinutes;
+      aodFlipH = p.getBool('aodFlipH') ?? aodFlipH;
+      aodFlipV = p.getBool('aodFlipV') ?? aodFlipV;
+      aodHud = p.getBool('aodHud') ?? aodHud;
     } catch (_) {
       // dùng giá trị mặc định
     }
@@ -142,7 +154,11 @@ class AppSettings extends ChangeNotifier {
       await p.setBool('useOffline', useOffline);
       await p.setBool('offlineFirst', offlineFirst);
       await p.setBool('floatingOverlay', floatingOverlay);
-      await p.setInt('overlaySize', overlaySize);
+      await p.setInt('overlayWidth', overlayWidth);
+      await p.setInt('aodAutoMinutes', aodAutoMinutes);
+      await p.setBool('aodFlipH', aodFlipH);
+      await p.setBool('aodFlipV', aodFlipV);
+      await p.setBool('aodHud', aodHud);
     } catch (_) {}
   }
 }

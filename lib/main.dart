@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show exit;
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'ui/camera_list_screen.dart';
 import 'ui/dashboard.dart';
 import 'ui/trip_sheet.dart';
 import 'ui/map_view.dart';
+import 'ui/aod_screen.dart';
 import 'ui/overlay_view.dart';
 import 'ui/settings_sheet.dart';
 import 'ui/theme.dart';
@@ -69,6 +71,9 @@ class _HomePageState extends State<HomePage> {
   late final Tracker tracker = Tracker(widget.settings);
   late final OverlayBridge _overlay = OverlayBridge(tracker, widget.settings);
   int _seenNotice = 0;
+  DateTime _lastTouch = DateTime.now(); // lần chạm màn hình gần nhất (để tự vào AOD khi rảnh)
+  bool _aodOpen = false;
+  Timer? _idle;
   bool _closed = false; // đã thoát hẳn (dọn dẹp xong), tránh dọn dẹp lần hai trong dispose
 
   @override
@@ -79,6 +84,7 @@ class _HomePageState extends State<HomePage> {
     tracker.start();
     _overlay.start();
     AppExit.handler = _quit;
+    _idle = Timer.periodic(const Duration(seconds: 10), (_) => _checkIdle());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final m = AppBackup.startupMessage;
       if (m != null && mounted) {
@@ -114,6 +120,24 @@ class _HomePageState extends State<HomePage> {
           ),
         ));
     });
+  }
+
+  Future<void> _openAod() async {
+    if (_aodOpen || !mounted) return;
+    _aodOpen = true;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AodScreen(tracker: tracker)));
+    _aodOpen = false;
+    _lastTouch = DateTime.now();
+  }
+
+  /// Tự vào màn AOD khi không chạm màn hình đủ số phút đã chọn (chỉ khi đang ở trang chính và app đang hiện).
+  void _checkIdle() {
+    final m = widget.settings.aodAutoMinutes;
+    if (m <= 0 || _aodOpen || !mounted) return;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (DateTime.now().difference(_lastTouch) < Duration(minutes: m)) return;
+    _openAod();
   }
 
   // Back (vuốt thoát) ở trang chính: hỏi xác nhận. Nút Home thì app vẫn chạy nền như cũ để cảnh báo khi dùng app khác.
@@ -154,6 +178,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _idle?.cancel();
     if (!_closed) {
       tracker.removeListener(_onTracker);
       _overlay.dispose();
@@ -174,6 +199,9 @@ class _HomePageState extends State<HomePage> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _confirmQuit();
           },
+          child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _lastTouch = DateTime.now(),
           child: Scaffold(
           body: LayoutBuilder(
             builder: (context, box) {
@@ -184,6 +212,7 @@ class _HomePageState extends State<HomePage> {
                   );
 
               void openTrip() => showTripSheet(context, tracker);
+              void openAod() => _openAod();
 
               final header = _Header(
                 tracker: tracker,
@@ -191,6 +220,7 @@ class _HomePageState extends State<HomePage> {
                 onSettings: openSettings,
                 onCameras: openCameras,
                 onTrip: openTrip,
+                onAod: openAod,
               );
 
               // Không có bản đồ: bảng đồng hồ chiếm cả màn hình
@@ -283,6 +313,7 @@ class _HomePageState extends State<HomePage> {
             },
           ),
           ),
+          ),
         );
       },
     );
@@ -296,6 +327,7 @@ class _Header extends StatelessWidget {
     required this.onSettings,
     required this.onCameras,
     required this.onTrip,
+    required this.onAod,
   });
 
   final Tracker tracker;
@@ -303,6 +335,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onSettings;
   final VoidCallback onCameras;
   final VoidCallback onTrip;
+  final VoidCallback onAod;
 
   @override
   Widget build(BuildContext context) {
@@ -321,6 +354,8 @@ class _Header extends StatelessWidget {
           const SizedBox(width: 8),
           // sáng lên khi đang ghi hành trình
           RoundIconButton(icon: Icons.route, onTap: onTrip, active: tracker.tripActive),
+          const SizedBox(width: 8),
+          RoundIconButton(icon: Icons.nightlight_round, onTap: onAod),
           const SizedBox(width: 8),
           RoundIconButton(icon: Icons.settings, onTap: onSettings),
         ],

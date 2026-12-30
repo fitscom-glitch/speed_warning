@@ -171,6 +171,7 @@ class Tracker extends ChangeNotifier {
     _disposed = true;
     settings.removeListener(_onSettings);
     camRepo.ca.removeListener(notifyListeners);
+    _announce?.cancel();
     _sub?.cancel();
     _watchdog?.cancel();
     limitRepo.store.flush();
@@ -586,6 +587,10 @@ class Tracker extends ChangeNotifier {
 
   /// Chỉ đổi giới hạn khi kết quả mới đủ tin cậy (tránh nhấp nháy): lần đầu có dữ liệu hoặc kết quả
   /// từ TomTom thì nhận ngay, nguồn OpenStreetMap cần 2 lần đọc liên tiếp giống nhau.
+  String? _prevKey; // khoá của giới hạn vừa bị thay thế gần nhất
+  DateTime? _prevAt;
+  Timer? _announce;
+
   void _applyLimit(SpeedLimit? l) {
     final newKey = l?.key ?? '-';
     final curKey = limit?.key ?? '-';
@@ -606,6 +611,15 @@ class Tracker extends ChangeNotifier {
     }
     var need = (limit == null || (l != null && (l.source == 'TomTom' || l.source == 'Mapbox'))) ? 1 : 2;
 
+    // Quay lại đúng giá trị vừa bỏ trong vòng 25 giây: dấu hiệu đọc nhảy qua lại giữa hai đường (song song / giao lộ).
+    // Khi đó phải thấy ổn định >= 3 lần đọc và >= 3 giây mới đổi.
+    final flipBack = _prevKey == newKey && _prevAt != null && DateTime.now().difference(_prevAt!) < const Duration(seconds: 25);
+    if (flipBack) {
+      need = math.max(need, 3);
+      final secs = _candSince == null ? 0 : DateTime.now().difference(_candSince!).inSeconds;
+      if (_candHits < need || secs < 3) return;
+    }
+
     // Bộ lọc đường song song: giới hạn mới lệch nhiều so với giới hạn cũ và tốc độ xe đang chạy khớp giới hạn
     // cũ hơn hẳn (không rẽ) thì nhiều khả năng là đọc nhầm sang đường nhỏ / đường cao tốc bên cạnh.
     // Khi đó phải thấy ổn định >= 6 giây và đi >= 100 m mới đổi (đổi đường thật sẽ thoả điều kiện này rất nhanh).
@@ -623,13 +637,20 @@ class Tracker extends ChangeNotifier {
 
     if (_candHits >= need) {
       final old = limit;
+      _prevKey = old?.key;
+      _prevAt = DateTime.now();
       limit = l;
       _limitSetHeading = heading;
       _candKey = null;
       _candHits = 0;
       _candSince = null;
       if (old != null && l != null) {
-        alerts.onLimitChanged(l.inUnit(mph), mph);
+        // báo bằng giọng nói sau 3 giây nếu giới hạn mới vẫn còn đó (đổi thoáng qua thì không báo)
+        _announce?.cancel();
+        final k = l.key;
+        _announce = Timer(const Duration(seconds: 3), () {
+          if (!_disposed && limit?.key == k) alerts.onLimitChanged(l.inUnit(mph), mph);
+        });
       }
     }
   }
