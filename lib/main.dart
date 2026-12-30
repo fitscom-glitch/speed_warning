@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show exit;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -341,24 +342,46 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Row(
-        children: [
-          _GpsChip(tracker: tracker),
-          const Spacer(),
-          RoundIconButton(
-            icon: settings.voice ? Icons.volume_up : Icons.volume_off,
-            onTap: () => settings.update(() => settings.voice = !settings.voice),
-          ),
-          const SizedBox(width: 8),
-          RoundIconButton(icon: Icons.videocam, onTap: onCameras),
-          const SizedBox(width: 8),
-          // sáng lên khi đang ghi hành trình
-          RoundIconButton(icon: Icons.route, onTap: onTrip, active: tracker.tripActive),
-          const SizedBox(width: 8),
-          RoundIconButton(icon: Icons.nightlight_round, onTap: onAod),
-          const SizedBox(width: 8),
-          RoundIconButton(icon: Icons.settings, onTap: onSettings),
-        ],
+      child: LayoutBuilder(
+        builder: (context, c) {
+          // 5 nút tròn + khe; chip GPS lấy phần còn lại (thu nhỏ nếu thiếu chỗ), nút thu nhỏ khi màn hình hẹp
+          const gap = 6.0;
+          const chipMin = 96.0;
+          const n = 5;
+          var btn = 46.0;
+          if (c.maxWidth < chipMin + n * (btn + gap)) {
+            btn = math.max(34.0, (c.maxWidth - chipMin - n * gap) / n);
+          }
+          return Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _GpsChip(tracker: tracker),
+                  ),
+                ),
+              ),
+              const SizedBox(width: gap),
+              RoundIconButton(
+                size: btn,
+                icon: settings.voice ? Icons.volume_up : Icons.volume_off,
+                onTap: () => settings.update(() => settings.voice = !settings.voice),
+              ),
+              const SizedBox(width: gap),
+              RoundIconButton(size: btn, icon: Icons.videocam, onTap: onCameras),
+              const SizedBox(width: gap),
+              // sáng lên khi đang ghi hành trình
+              RoundIconButton(size: btn, icon: Icons.route, onTap: onTrip, active: tracker.tripActive),
+              const SizedBox(width: gap),
+              RoundIconButton(size: btn, icon: Icons.nightlight_round, onTap: onAod),
+              const SizedBox(width: gap),
+              RoundIconButton(size: btn, icon: Icons.settings, onTap: onSettings),
+            ],
+          );
+        },
       ),
     );
   }

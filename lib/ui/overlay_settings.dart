@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
@@ -17,6 +19,7 @@ class OverlaySettingsGroup extends StatefulWidget {
 
 class _OverlaySettingsGroupState extends State<OverlaySettingsGroup> with WidgetsBindingObserver {
   bool? _granted; // null: chưa biết
+  double? _frac; // vị trí thanh trượt đang kéo (tỉ lệ so với bề rộng màn hình)
 
   AppSettings get s => widget.settings;
 
@@ -85,8 +88,34 @@ class _OverlaySettingsGroupState extends State<OverlaySettingsGroup> with Widget
           ),
         ],
         settingsLabel('Kích thước'),
+        Builder(builder: (ctx) {
+          final mq = MediaQuery.of(ctx);
+          final screenPx = mq.size.width * mq.devicePixelRatio;
+          final def = math.min(800.0, math.max(400.0, screenPx * 0.5));
+          final cur = (s.overlayWidth > 0 ? s.overlayWidth.toDouble() : def) / screenPx;
+          final v = (_frac ?? cur).clamp(0.2, 0.95).toDouble();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Slider(
+                value: v,
+                min: 0.2,
+                max: 0.95,
+                divisions: 15,
+                label: '${(v * 100).round()}%',
+                onChanged: (x) => setState(() => _frac = x),
+                onChangeEnd: (x) {
+                  s.update(() => s.overlayWidth = (x * screenPx).round());
+                  setState(() => _frac = null);
+                },
+              ),
+              settingsHint('Bề rộng cửa sổ nổi khoảng ${(v * 100).round()}% màn hình (cửa sổ được tạo lại khi thả tay).', top: 0),
+            ],
+          );
+        }),
         settingsHint(
-          'Kéo góc dưới bên trái của cửa sổ nổi để phóng to / thu nhỏ; app nhớ kích thước cho lần sau.',
+          'Cũng có thể kéo tay nắm ở góc dưới bên trái của cửa sổ nổi: kéo sang trái / xuống để to ra, thả tay thì đổi kích thước. '
+          'Nếu cách kéo không hoạt động trên máy bạn thì dùng thanh trượt ở trên.',
           top: 0,
         ),
         if (s.overlayWidth > 0)

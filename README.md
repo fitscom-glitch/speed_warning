@@ -62,7 +62,7 @@ Khi bạn chuyển sang app khác (Google Maps, màn hình launcher...), app hi�
 GPS, giọng đọc và cảnh báo vẫn chạy ở app chính nên cảnh báo bằng giọng nói không đổi.
 1. **Cài đặt → Hiển thị & bản đồ → Cửa sổ nổi**: bật công tắc, rồi cấp quyền **Hiển thị trên ứng dụng khác** cho app (màn hình hệ thống tự mở).
 2. Mở app một lần cho cửa sổ nổi khởi động, sau đó bấm Home hoặc mở Google Maps: cửa sổ hiện ở góc phải trên. Kéo để đổi chỗ, kéo xuống ô ✕ ở đáy màn hình để tắt.
-3. Kéo **góc dưới bên trái** của cửa sổ nổi để phóng to / thu nhỏ (giữ tỉ lệ); app nhớ kích thước. Cửa sổ khớp vừa nội dung, khi có camera phía trước tự cao thêm cho thẻ camera. *Đặt lại kích thước mặc định* trong cùng mục.
+3. Chỉnh kích thước bằng **thanh trượt** trong Cài đặt (chắc chắn dùng được) hoặc kéo **tay nắm ở góc dưới bên trái** cửa sổ nổi (kéo sang trái / xuống rồi thả tay; không đổi liên tục lúc kéo); app nhớ kích thước. Cửa sổ khớp vừa nội dung, khi có camera phía trước tự cao thêm cho thẻ camera. *Đặt lại kích thước mặc định* trong cùng mục.
 Kỹ thuật: dùng plugin `flutter_overlay_window` (quyền `SYSTEM_ALERT_WINDOW`, dịch vụ nền `specialUse`; `tool/patch_android.py` tự thêm vào AndroidManifest).
 Dịch vụ được bật sẵn khi app đang hiện (cửa sổ ẩn) vì Android 12+ không cho bật dịch vụ nền từ lúc app đã ra nền. Cửa sổ nổi chạy trong bộ máy Flutter thứ hai nên tốn thêm RAM.
 Chưa có: chạm vào cửa sổ để mở lại app (mở bằng launcher / đa nhiệm).
