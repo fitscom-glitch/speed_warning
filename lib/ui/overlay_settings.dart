@@ -109,15 +109,10 @@ class _OverlaySettingsGroupState extends State<OverlaySettingsGroup> with Widget
                   setState(() => _frac = null);
                 },
               ),
-              settingsHint('Bề rộng cửa sổ nổi khoảng ${(v * 100).round()}% màn hình (áp dụng ngay khi thả tay, chữ và biển phóng to theo).', top: 0),
+              settingsHint('Bề rộng cửa sổ nổi khoảng ${(v * 100).round()}% màn hình (cửa sổ được tạo lại khi thả tay, chữ và biển phóng to theo).', top: 0),
             ],
           );
         }),
-        settingsHint(
-          'Cũng có thể kéo tay nắm ở góc dưới bên trái của cửa sổ nổi: kéo sang trái / xuống để to ra, kéo ngược lại để nhỏ đi; '
-          'cửa sổ đổi kích thước theo ngón tay. Nếu cách kéo không hoạt động trên máy bạn thì dùng thanh trượt ở trên.',
-          top: 0,
-        ),
         if (s.overlayWidth > 0)
           Align(
             alignment: Alignment.centerLeft,

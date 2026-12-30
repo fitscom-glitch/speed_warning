@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
@@ -13,8 +12,10 @@ import 'tracker.dart';
 /// Cầu nối giữa app chính và cửa sổ nổi ("hiển thị trên ứng dụng khác").
 ///
 /// Cửa sổ nổi chạy trong bộ máy Flutter thứ hai (xem `overlayMain` trong main.dart). GPS, giọng đọc và cảnh báo vẫn
-/// chạy ở app chính; app chính chỉ gửi sang cửa sổ nổi vài con số đã làm tròn (tốc độ, giới hạn, camera phía trước).
-/// Người dùng kéo góc cửa sổ để đổi kích thước: cửa sổ nổi báo bề rộng mới về đây để lưu vào cài đặt.
+/// chạy ở app chính; app chính chỉ gửi sang cửa sổ nổi vài con số đã làm tròn (tốc độ, giới hạn, camera phía trước, tên đường).
+///
+/// Kích thước cửa sổ chỉ được đặt MỘT LẦN lúc tạo (px); đổi kích thước từ Cài đặt thì đóng rồi tạo lại cửa sổ. Không đổi
+/// kích thước lúc đang chạy (plugin không cho biết đơn vị của resizeOverlay, các bản tự chỉnh làm cửa sổ co giãn lung tung).
 ///
 /// Android 12+ không cho bật dịch vụ nền từ lúc app đã ra nền, nên dịch vụ cửa sổ nổi được bật SẴN khi app đang hiện
 /// (cửa sổ ẩn), rồi chỉ ẩn / hiện cửa sổ khi app ra nền / quay lại.
@@ -24,17 +25,16 @@ class OverlayBridge with WidgetsBindingObserver {
   final Tracker tracker;
   final AppSettings settings;
 
-  /// Tỉ lệ rộng / cao của cửa sổ khi không có camera; phải khớp với bố cục trong overlay_view.dart.
-  static const aspectNoCam = 1.75;
+  /// Tỉ lệ rộng / cao của cửa sổ; phải khớp với bố cục trong overlay_view.dart (170 / 151).
+  static const aspect = 1.13;
 
   bool _background = false; // app đang ở nền (người dùng đang ở app khác)
-  bool _visible = false; // cửa sổ nổi đang hiện
+  bool? _visible; // cửa sổ nổi đang hiện? null = chưa biết (cửa sổ còn sót từ lần chạy trước, cần đặt lại)
   bool _busy = false;
   bool _again = false;
   int _shownWidth = -1; // giá trị settings.overlayWidth lúc mở cửa sổ (đổi nguồn gốc khác thì mở lại)
   String _last = '';
   DateTime _lastSend = DateTime.fromMillisecondsSinceEpoch(0);
-  StreamSubscription<dynamic>? _sub;
 
   /// Kích thước màn hình theo px (plugin nhận kích thước cửa sổ theo px).
   static Size _screenPx() => WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
@@ -44,7 +44,6 @@ class OverlayBridge with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     tracker.addListener(_push);
     settings.addListener(_sync);
-    _sub = FlutterOverlayWindow.overlayListener.listen(_onMessage);
     _sync();
   }
 
@@ -53,20 +52,9 @@ class OverlayBridge with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     tracker.removeListener(_push);
     settings.removeListener(_sync);
-    await _sub?.cancel();
-    _sub = null;
     try {
       await FlutterOverlayWindow.closeOverlay();
     } catch (_) {}
-  }
-
-  /// Tin nhắn từ cửa sổ nổi: người dùng vừa kéo góc đổi kích thước -> lưu bề rộng mới.
-  void _onMessage(dynamic e) {
-    if (e is! Map || e['cmd'] != 'size') return;
-    final w = e['w'];
-    if (w is! num || w <= 0) return;
-    _shownWidth = w.round(); // cửa sổ đã có đúng kích thước này, không cần mở lại
-    settings.update(() => settings.overlayWidth = w.round());
   }
 
   @override
@@ -110,10 +98,10 @@ class OverlayBridge with WidgetsBindingObserver {
         ? settings.overlayWidth.toDouble()
         : math.min(800.0, math.max(400.0, sc.width * 0.5));
     w = math.min(w, sc.width * 0.95);
-    var h = w / aspectNoCam;
+    var h = w / aspect;
     if (h > sc.height * 0.6) {
       h = sc.height * 0.6;
-      w = h * aspectNoCam;
+      w = h * aspect;
     }
     return (w: w.round(), h: h.round());
   }
@@ -128,10 +116,13 @@ class OverlayBridge with WidgetsBindingObserver {
     }
 
     var running = active;
-    if (running && _shownWidth != settings.overlayWidth) {
-      // đổi kích thước từ Cài đặt: không đóng / mở lại; gửi bề rộng mới sang cửa sổ, cửa sổ tự chỉnh và nội dung co giãn theo
-      _shownWidth = settings.overlayWidth;
-      _last = '';
+    // Cửa sổ còn chạy từ lần mở app trước (hoặc vừa đổi kích thước trong Cài đặt): tạo lại cho đúng kích thước và đúng
+    // trạng thái ẩn / hiện (cửa sổ cũ có thể đang hiện đè lên chính app). Chỉ làm khi app đang hiện, vì dịch vụ cửa sổ
+    // nổi không bật lại được từ nền.
+    if (running && _shownWidth != settings.overlayWidth && !_background) {
+      await FlutterOverlayWindow.closeOverlay();
+      running = false;
+      _visible = null;
     }
     if (!running) {
       if (_background) return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
@@ -151,15 +142,15 @@ class OverlayBridge with WidgetsBindingObserver {
       _visible = true; // vừa mở là đang hiện, bước dưới sẽ ẩn nếu app đang ở trước
     }
 
-    if (_background != _visible) {
+    if (_visible != _background) {
       await FlutterOverlayWindow.setOverlayVisible(visible: _background);
       _visible = _background;
     }
-    if (_visible) await _pushNow(force: true);
+    if (_visible == true) await _pushNow(force: true);
   }
 
   void _push() {
-    if (_visible) _pushNow();
+    if (_visible == true) _pushNow();
   }
 
   Future<void> _pushNow({bool force = false}) async {
@@ -179,7 +170,7 @@ class OverlayBridge with WidgetsBindingObserver {
     final t = tracker;
     final cam = t.nextCamera;
     return {
-      'w': _initialSize().w, // bề rộng mong muốn (px) của cửa sổ; cửa sổ nổi tự đối chiếu và chỉnh
+      'street': t.street,
       'speed': t.hasFix ? t.speed.round() : null,
       'unit': t.units.speedLabel,
       'limit': t.limitValue,
