@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
@@ -32,6 +33,12 @@ class OverlayBridge with WidgetsBindingObserver {
   bool? _visible; // cửa sổ nổi đang hiện? null = chưa biết (cửa sổ còn sót từ lần chạy trước, cần đặt lại)
   bool _busy = false;
   bool _again = false;
+  bool _running = false; // dịch vụ cửa sổ nổi đang chạy (dù cửa sổ đang ẩn hay hiện): luôn gửi dữ liệu sang đó
+  bool? _wasEnabled; // lần đồng bộ trước đã bật cửa sổ nổi chưa (null = chưa đồng bộ lần nào)
+  DateTime? _previewUntil; // vừa bật / đổi kích thước: hiện thử vài giây dù app đang ở trước
+  Timer? _previewTimer;
+  final List<Timer> _bursts = [];
+  StreamSubscription<dynamic>? _sub;
   int _shownWidth = -1; // giá trị settings.overlayWidth lúc mở cửa sổ (đổi nguồn gốc khác thì mở lại)
   String _last = '';
   DateTime _lastSend = DateTime.fromMillisecondsSinceEpoch(0);
@@ -44,6 +51,7 @@ class OverlayBridge with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     tracker.addListener(_push);
     settings.addListener(_sync);
+    _sub = FlutterOverlayWindow.overlayListener.listen(_onMessage);
     _sync();
   }
 
@@ -52,9 +60,41 @@ class OverlayBridge with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     tracker.removeListener(_push);
     settings.removeListener(_sync);
+    await _sub?.cancel();
+    _sub = null;
+    _previewTimer?.cancel();
+    for (final t in _bursts) {
+      t.cancel();
+    }
+    _running = false;
     try {
       await FlutterOverlayWindow.closeOverlay();
     } catch (_) {}
+  }
+
+  /// Cửa sổ nổi vừa khởi động xong và báo "sẵn sàng": gửi ngay số liệu hiện tại (tin gửi trước đó có thể đã mất vì
+  /// cửa sổ chưa kịp lắng nghe, mà số liệu không đổi thì sẽ không có tin mới -> cửa sổ cứ hiện "--").
+  void _onMessage(dynamic e) {
+    if (e is Map && e['cmd'] == 'ready' && _running) _pushNow(force: true);
+  }
+
+  bool get _previewActive => _previewUntil != null && DateTime.now().isBefore(_previewUntil!);
+
+  void _startPreview() {
+    _previewUntil = DateTime.now().add(const Duration(seconds: 6));
+    _previewTimer?.cancel();
+    _previewTimer = Timer(const Duration(milliseconds: 6200), _sync);
+  }
+
+  /// Sau khi tạo cửa sổ: gửi lại số liệu vài lần (cửa sổ cần chút thời gian để lắng nghe).
+  void _scheduleBurst() {
+    for (final t in _bursts) {
+      t.cancel();
+    }
+    _bursts.clear();
+    for (final ms in const [400, 1200, 2500, 5000]) {
+      _bursts.add(Timer(Duration(milliseconds: ms), () => _pushNow(force: true)));
+    }
   }
 
   @override
@@ -109,9 +149,15 @@ class OverlayBridge with WidgetsBindingObserver {
   Future<void> _syncOnce() async {
     final active = await FlutterOverlayWindow.isActive();
     final granted = await FlutterOverlayWindow.isPermissionGranted();
-    if (!settings.floatingOverlay || !granted) {
+    final enabled = settings.floatingOverlay && granted;
+    // vừa bật (hoặc vừa cấp quyền xong): hiện thử vài giây để thấy cửa sổ hoạt động ngay trong app
+    if (_wasEnabled == false && enabled) _startPreview();
+    _wasEnabled = enabled;
+    if (!enabled) {
       if (active) await FlutterOverlayWindow.closeOverlay();
+      _running = false;
       _visible = false;
+      _previewUntil = null;
       return;
     }
 
@@ -120,12 +166,17 @@ class OverlayBridge with WidgetsBindingObserver {
     // trạng thái ẩn / hiện (cửa sổ cũ có thể đang hiện đè lên chính app). Chỉ làm khi app đang hiện, vì dịch vụ cửa sổ
     // nổi không bật lại được từ nền.
     if (running && _shownWidth != settings.overlayWidth && !_background) {
+      final resized = _shownWidth >= 0; // đổi kích thước từ Cài đặt (khác với lần mở app đầu tiên)
       await FlutterOverlayWindow.closeOverlay();
       running = false;
       _visible = null;
+      if (resized) _startPreview(); // hiện thử cửa sổ với kích thước mới
     }
     if (!running) {
-      if (_background) return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
+      if (_background) {
+        _running = false;
+        return; // dịch vụ chỉ bật được khi app đang hiện; người dùng kéo ✕ tắt thì không tự bật lại ở nền
+      }
       final size = _initialSize();
       await FlutterOverlayWindow.showOverlay(
         enableDrag: true,
@@ -140,17 +191,21 @@ class OverlayBridge with WidgetsBindingObserver {
       );
       _shownWidth = settings.overlayWidth;
       _visible = true; // vừa mở là đang hiện, bước dưới sẽ ẩn nếu app đang ở trước
+      _scheduleBurst();
     }
+    _running = true;
 
-    if (_visible != _background) {
-      await FlutterOverlayWindow.setOverlayVisible(visible: _background);
-      _visible = _background;
+    final want = _background || _previewActive;
+    if (_visible != want) {
+      await FlutterOverlayWindow.setOverlayVisible(visible: want);
+      _visible = want;
     }
-    if (_visible == true) await _pushNow(force: true);
+    // luôn gửi số liệu, cả khi cửa sổ đang ẩn, để lúc hiện lên đã có số liệu thay vì "--"
+    await _pushNow(force: true);
   }
 
   void _push() {
-    if (_visible == true) _pushNow();
+    if (_running) _pushNow();
   }
 
   Future<void> _pushNow({bool force = false}) async {
@@ -158,7 +213,8 @@ class OverlayBridge with WidgetsBindingObserver {
     if (!force && now.difference(_lastSend).inMilliseconds < 400) return;
     final data = _data();
     final s = jsonEncode(data);
-    if (!force && s == _last) return;
+    // số liệu không đổi thì thôi, nhưng cứ 3 giây gửi lại một lần để cửa sổ mới tạo / vừa hiện chắc chắn có số liệu
+    if (!force && s == _last && now.difference(_lastSend) < const Duration(seconds: 3)) return;
     _last = s;
     _lastSend = now;
     try {

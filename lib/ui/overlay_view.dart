@@ -47,7 +47,15 @@ class _OverlayViewState extends State<OverlayView> {
     super.initState();
     _sub = FlutterOverlayWindow.overlayListener.listen((e) {
       if (e is! Map || !mounted) return;
+      if (e['cmd'] != null) return; // chỉ nhận bản tin số liệu
       setState(() => _d = Map<String, dynamic>.from(e));
+    });
+    // báo cho app chính biết cửa sổ đã sẵn sàng nhận số liệu (tin gửi sớm hơn có thể đã mất)
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      try {
+        await FlutterOverlayWindow.shareData({'cmd': 'ready'});
+      } catch (_) {}
     });
   }
 
